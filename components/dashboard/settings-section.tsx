@@ -5,8 +5,10 @@ import {
   ExpandableList,
   PAID_VISIBLE_FEATURES,
   PlanPrice,
+  usePlanCardHeights,
   usePricingRegion,
 } from "@/components/plan-billing";
+import { DeleteAccountDialog } from "@/components/dashboard/delete-account-dialog";
 import { Button } from "@/components/ui/button";
 import { TapTooltip } from "@/components/ui/tooltip";
 import { authedFetch } from "@/lib/authed-fetch";
@@ -89,6 +91,7 @@ export const SettingsSection = ({ onSubscriptionChange }: SettingsSectionProps =
   const [savingSettings, setSavingSettings] = useState(false);
   const [clearingHistory, setClearingHistory] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   // const [unsubscribing, setUnsubscribing] = useState(false);
   const [planActionLoading, setPlanActionLoading] = useState<string | null>(null);
   const [subscriptionLoading, setSubscriptionLoading] = useState(false);
@@ -97,6 +100,8 @@ export const SettingsSection = ({ onSubscriptionChange }: SettingsSectionProps =
   const [paymentPollingPlanName, setPaymentPollingPlanName] = useState<string | null>(null);
   const [billingPeriod, setBillingPeriod] = useState<string>(DEFAULT_BILLING_PERIOD);
   const { region: pricingRegion, resolved: pricingRegionResolved } = usePricingRegion();
+  // Plan cards side by side match heights; opening Pro's list grows Pro alone.
+  const planGridRef = usePlanCardHeights();
   const pollingIntervalRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -420,34 +425,21 @@ export const SettingsSection = ({ onSubscriptionChange }: SettingsSectionProps =
   //   }
   // };
 
-  const handleDeleteAccount = async () => {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (!session?.user) {
-      toast.error("Please log in again.");
-      return;
-    }
-    const confirmed = await swal({
-      title: "Delete account?",
-      text: "This will delete your account and all associated data.",
-      icon: "warning",
-      buttons: ["Cancel", "Delete"],
-      dangerMode: true,
-    });
-    if (!confirmed) return;
-
+  // Runs once "syncv" is typed in DeleteAccountDialog. The route cancels any
+  // subscription before it deletes anything, and works out whose account it
+  // is from the session token.
+  const handleDeleteAccount = async (confirmation: string) => {
     setDeletingAccount(true);
     try {
-      const response = await fetch("/api/account/delete", {
+      const response = await authedFetch("/api/account/delete", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: session.user.id }),
+        body: JSON.stringify({ confirmation }),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!result.success) {
         throw new Error(result.message || "Failed to delete account.");
       }
+      setDeleteDialogOpen(false);
       await supabase.auth.signOut();
       toast.success("Account deleted.");
       router.push("/");
@@ -607,6 +599,7 @@ export const SettingsSection = ({ onSubscriptionChange }: SettingsSectionProps =
             `xl`, since below it the dashboard's main column is too narrow for
             three (buttons clip), so they stack. */}
         <div
+          ref={planGridRef}
           className={cn(
             "mx-auto mt-5 grid max-w-4xl gap-4",
             visiblePlans.length > 2 ? "xl:grid-cols-3"
@@ -640,7 +633,7 @@ export const SettingsSection = ({ onSubscriptionChange }: SettingsSectionProps =
               <div
                 key={plan.key}
                 className={cn(
-                  "relative rounded-xl border bg-white p-5 transition",
+                  "relative flex flex-col rounded-xl border bg-white p-5 transition",
                   isCurrent
                     ? "border-slate-900 ring-1 ring-slate-900/10"
                     : "border-slate-200 hover:border-slate-300"
@@ -654,7 +647,9 @@ export const SettingsSection = ({ onSubscriptionChange }: SettingsSectionProps =
                 <h3 className="text-base font-semibold text-slate-900">{plan.name}</h3>
                 <p className="mt-1 text-sm text-slate-500">{plan.description}</p>
                 <PlanPrice plan={plan} billingPeriod={billingPeriod} region={pricingRegion} />
-                <div className="mt-4">
+                {/* Takes up the spare height, so every card's button sits at
+                    the bottom, level with the others. */}
+                <div className="mt-4 flex-1">
                 <ExpandableList
                   items={plan.features as PlanFeature[]}
                   // Same idea as the homepage: the paid card's list stops
@@ -733,7 +728,7 @@ export const SettingsSection = ({ onSubscriptionChange }: SettingsSectionProps =
         <Button
           variant="destructive"
           className="shrink-0 rounded-md"
-          onClick={handleDeleteAccount}
+          onClick={() => setDeleteDialogOpen(true)}
           disabled={deletingAccount}
         >
           {deletingAccount ? (
@@ -744,6 +739,13 @@ export const SettingsSection = ({ onSubscriptionChange }: SettingsSectionProps =
           {deletingAccount ? "Deleting…" : "Delete account"}
         </Button>
       </div>
+      <DeleteAccountDialog
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        deleting={deletingAccount}
+        activePlanName={subscription.hasActivePlan ? subscription.planName || "paid" : null}
+        onConfirm={handleDeleteAccount}
+      />
     </section>
   );
 };

@@ -81,6 +81,14 @@ const PAGE_SIZES = {
 // The PDF route's @page margins (18mm × 12mm) plus the template's 24px padding,
 // so a page holds about as much as the PDF's does.
 const PAGE_MARGINS = { top: 1020, bottom: 1020, left: 1040, right: 1040 };
+// A resume's margins follow its theme: the sides from sideMargin (24px gives
+// the 1040 above; 12mm is 680 twips, and a px is 15), the top and bottom from
+// verticalMargin in mm (18mm gives the 1020).
+const resumePageMargins = (sideMarginPx = 24, verticalMarginMm = 18) => {
+  const side = Math.round(680 + sideMarginPx * 15);
+  const vertical = Math.round((verticalMarginMm * 1440) / 25.4);
+  return { top: vertical, bottom: vertical, left: side, right: side };
+};
 
 const MUTED_TEXT_COLOR = "64748B";
 const SEPARATOR_COLOR = "94A3B8";
@@ -200,6 +208,8 @@ const sectionHeading = (title: string, ctx: Ctx): Para => {
     default:
       border = rule(layout.headingTone === "accent" ? theme.mutedAccent : theme.accent);
   }
+  // Dividers off, as in the PDF: no rules, but the bar style keeps its bar.
+  if (theme.showDividers === false && layout.heading !== "bar") border = {};
 
   return {
     keepNext: true,
@@ -634,6 +644,8 @@ const headerRule = (ctx: Ctx) => ({
   space: 10,
 });
 
+const hasHeaderRule = (ctx: Ctx) => ctx.layout.headerRule && ctx.theme.showDividers !== false;
+
 /**
  * With a photo the header becomes a borderless two-column table — text beside
  * the picture, as the template has it. A floating image would let Word reflow
@@ -644,7 +656,7 @@ const photoHeader = (paras: Para[], photo: Uint8Array, ctx: Ctx) => {
   const photoColumn = twips(PHOTO_SIZE.width + 20);
   const textColumn = ctx.contentWidth - photoColumn;
   const photoLeft = layout.photo === "left";
-  const margins = { top: 0, bottom: twips(layout.headerRule ? 14 : 4), left: 0, right: 0 };
+  const margins = { top: 0, bottom: twips(hasHeaderRule(ctx) ? 14 : 4), left: 0, right: 0 };
   const textCell = new TableCell({
     width: { size: textColumn, type: WidthType.DXA },
     verticalAlign: VerticalAlignTable.TOP,
@@ -678,7 +690,7 @@ const photoHeader = (paras: Para[], photo: Uint8Array, ctx: Ctx) => {
   return new Table({
     width: { size: ctx.contentWidth, type: WidthType.DXA },
     columnWidths: photoLeft ? [photoColumn, textColumn] : [textColumn, photoColumn],
-    borders: layout.headerRule
+    borders: hasHeaderRule(ctx)
       ? { ...TableBorders.NONE, bottom: headerRule(ctx) }
       : TableBorders.NONE,
     rows: [new TableRow({ children: photoLeft ? [photoCell, textCell] : [textCell, photoCell] })],
@@ -739,6 +751,7 @@ export const buildResumeDocument = async (options: ResumeDocxOptions) => {
   const config = getResumeTemplateConfig(options.templateId);
   const theme = resolveResumeTemplateTheme(options.templateId, options.overrides);
   const page = PAGE_SIZES[config.layout.page];
+  const margins = resumePageMargins(theme.sideMargin, theme.verticalMargin);
   const baseRun: RunOptions = {
     font: wordFont(theme.fontFamily),
     size: halfPoints(theme.baseFontSize),
@@ -747,7 +760,7 @@ export const buildResumeDocument = async (options: ResumeDocxOptions) => {
   const ctx: Ctx = {
     theme,
     layout: config.layout,
-    contentWidth: page.width - PAGE_MARGINS.left - PAGE_MARGINS.right,
+    contentWidth: page.width - margins.left - margins.right,
     text: runMaker(baseRun),
   };
   const sections = options.data
@@ -764,7 +777,7 @@ export const buildResumeDocument = async (options: ResumeDocxOptions) => {
   if (photo) {
     headerBlock = [photoHeader(header, photo, ctx)];
   } else {
-    const framed = config.layout.headerRule
+    const framed = hasHeaderRule(ctx)
       ? header.map((para, index) =>
           index === header.length - 1 ? { ...para, border: { bottom: headerRule(ctx) } } : para
         )
@@ -814,7 +827,7 @@ export const buildResumeDocument = async (options: ResumeDocxOptions) => {
     },
     sections: [
       {
-        properties: { page: { size: page, margin: PAGE_MARGINS } },
+        properties: { page: { size: page, margin: margins } },
         children: [...headerBlock, ...content.map((para) => new Paragraph(para))],
       },
     ],

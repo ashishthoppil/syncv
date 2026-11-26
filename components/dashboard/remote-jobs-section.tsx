@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { track } from "@vercel/analytics";
 import { toast } from "react-toastify";
@@ -35,6 +42,7 @@ import {
 import {
   ArrowLeft,
   Bookmark,
+  Briefcase,
   Building2,
   CalendarX2,
   Clock,
@@ -197,6 +205,22 @@ const toSavedJob = (job: RemoteJob): SavedRemoteJob => ({
 
 type ListView = "search" | "saved";
 
+// From lg up the section is two panes, as on LinkedIn: the list, and beside it
+// the job that's open. Narrower, there's room for one, so a job opens as its
+// own page and Back returns to the list.
+const WIDE_LAYOUT_QUERY = "(min-width: 1024px)";
+const subscribeToLayout = (onChange: () => void) => {
+  const media = window.matchMedia(WIDE_LAYOUT_QUERY);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+};
+const useWideLayout = () =>
+  useSyncExternalStore(
+    subscribeToLayout,
+    () => window.matchMedia(WIDE_LAYOUT_QUERY).matches,
+    () => false
+  );
+
 /** "Full-time · Senior" — only the parts the source actually gave us. */
 const metaLine = (job: RemoteJob) =>
   [EMPLOYMENT_LABELS[job.employmentType], SENIORITY_LABELS[job.seniority]]
@@ -325,7 +349,8 @@ export const RemoteJobsSection = ({
 }: RemoteJobsSectionProps) => {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const activeJobId = searchParams?.get("job") || "";
+  const urlJobId = searchParams?.get("job") || "";
+  const isWide = useWideLayout();
   // Search and Saved are two lists of the same section. The choice lives in the
   // URL, so a job opened from either one leads back to it.
   const view: ListView = searchParams?.get("view") === "saved" ? "saved" : "search";
@@ -358,6 +383,9 @@ export const RemoteJobsSection = ({
   const [linkedJobError, setLinkedJobError] = useState("");
   const viewedJobIdRef = useRef("");
   const detailTopRef = useRef<HTMLElement | null>(null);
+  // The two panes' scroll containers, side by side.
+  const listPaneRef = useRef<HTMLDivElement | null>(null);
+  const detailPaneRef = useRef<HTMLDivElement | null>(null);
 
   // Saved jobs. Updated through `updateSaved`, which keeps the ref in step: an
   // undo fired from a toast runs long after the render that created it.
@@ -378,6 +406,31 @@ export const RemoteJobsSection = ({
   );
 
   const savedIds = useMemo(() => new Set(savedJobs.map((job) => job.id)), [savedJobs]);
+
+  // Pro sees the whole list; everyone else gets three they can open and a
+  // blurred run beneath.
+  const openJobs = useMemo(
+    () => (hasFullAccess ? jobs : jobs.slice(0, FREE_PLAN_VISIBLE_JOBS)),
+    [hasFullAccess, jobs]
+  );
+  const lockedJobs = useMemo(
+    () =>
+      hasFullAccess
+        ? []
+        : jobs.slice(
+            FREE_PLAN_VISIBLE_JOBS,
+            FREE_PLAN_VISIBLE_JOBS + FREE_PLAN_PREVIEW_JOBS
+          ),
+    [hasFullAccess, jobs]
+  );
+  const activeSaved = useMemo(() => savedJobs.filter((job) => !job.expired), [savedJobs]);
+  const expiredSaved = useMemo(() => savedJobs.filter((job) => job.expired), [savedJobs]);
+
+  // Side by side, a job is always open: the one picked, or else the first in
+  // the list. On a phone only a picked one, since it takes the whole screen.
+  const activeJobId =
+    urlJobId ||
+    (isWide ? (view === "saved" ? activeSaved[0]?.id : openJobs[0]?.id) || "" : "");
 
   /**
    * The stripped record from the result list, or the saved list — header
@@ -407,22 +460,6 @@ export const RemoteJobsSection = ({
   /** Header is on screen from the list, but the JD is still in flight. */
   const detailPending = Boolean(activeJobId) && !selectedJob && !linkedJobError;
 
-  // Pro sees the whole list; everyone else gets three they can open and a
-  // blurred run beneath.
-  const openJobs = useMemo(
-    () => (hasFullAccess ? jobs : jobs.slice(0, FREE_PLAN_VISIBLE_JOBS)),
-    [hasFullAccess, jobs]
-  );
-  const lockedJobs = useMemo(
-    () =>
-      hasFullAccess
-        ? []
-        : jobs.slice(
-            FREE_PLAN_VISIBLE_JOBS,
-            FREE_PLAN_VISIBLE_JOBS + FREE_PLAN_PREVIEW_JOBS
-          ),
-    [hasFullAccess, jobs]
-  );
 
   /** True when the plan actually held results back, not merely that it could. */
   const withheldResults = !hasFullAccess && jobs.length > FREE_PLAN_VISIBLE_JOBS;
@@ -546,7 +583,7 @@ export const RemoteJobsSection = ({
         const found = await runSearch(title, EMPTY_FILTERS);
         if (userSearchedRef.current || found === null) return;
         if (found > 0) {
-          setAutoNote(`Matched to “${title}”, the title on your default base resume.`);
+          setAutoNote(`Matched to “${title}”, the title on your default resume.`);
           return;
         }
         setQueryInput("");
@@ -561,6 +598,8 @@ export const RemoteJobsSection = ({
   const takeOver = () => {
     userSearchedRef.current = true;
     setAutoNote("");
+    // Side by side, a new search starts on its own first result.
+    if (isWide && urlJobId) router.replace(listUrl(), { scroll: false });
   };
 
   const handleSearch = (event?: React.FormEvent) => {
@@ -594,7 +633,7 @@ export const RemoteJobsSection = ({
    * pages being requested at once.
    */
   useEffect(() => {
-    if (activeJobId) return; // the detail view is showing, not the list
+    if (activeJobId && !isWide) return; // the detail page is showing, not the list
     if (!hasFullAccess) return; // paging past the preview needs a plan
     if (!hasMore || loading || loadingMore) return;
     const node = loadMoreRef.current;
@@ -608,12 +647,13 @@ export const RemoteJobsSection = ({
         runSearch(active.query, active.filters, fetchedCountRef.current);
       },
       // Fetch a little before the sentinel is actually on screen, so the next
-      // cards are usually in place by the time the user scrolls to them.
-      { rootMargin: "400px 0px" }
+      // cards are usually in place by the time the user scrolls to them. Side
+      // by side, "on screen" means within the list pane, which scrolls itself.
+      { root: isWide ? listPaneRef.current : null, rootMargin: "400px 0px" }
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [activeJobId, hasFullAccess, hasMore, loading, loadingMore, runSearch]);
+  }, [activeJobId, isWide, hasFullAccess, hasMore, loading, loadingMore, runSearch]);
 
   const listUrl = (target: ListView = view) =>
     target === "saved" ? "/scan?section=remote-jobs&view=saved" : "/scan?section=remote-jobs";
@@ -623,7 +663,11 @@ export const RemoteJobsSection = ({
   };
 
   const openJob = (job: RemoteJob) => {
-    router.push(`${listUrl()}&job=${encodeURIComponent(job.id)}`);
+    const url = `${listUrl()}&job=${encodeURIComponent(job.id)}`;
+    // Side by side, picking a job is a selection rather than a new page, so
+    // Back doesn't step through every job looked at.
+    if (isWide) router.replace(url, { scroll: false });
+    else router.push(url);
   };
 
   const closeJob = () => {
@@ -810,11 +854,13 @@ export const RemoteJobsSection = ({
 
   // Opening a detail view mid-scroll would otherwise land the user halfway down
   // the description. scrollIntoView rather than window.scrollTo because the
-  // dashboard's scroll container is <main>, not the window.
+  // dashboard's scroll container is <main>, not the window. Side by side, only
+  // the job's own pane goes back to its top; the list stays where it was.
   useEffect(() => {
     if (!activeJobId) return;
-    detailTopRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
-  }, [activeJobId]);
+    if (isWide) detailPaneRef.current?.scrollTo({ top: 0 });
+    else detailTopRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
+  }, [activeJobId, isWide]);
 
   useEffect(() => {
     if (!selectedJob || viewedJobIdRef.current === selectedJob.id) return;
@@ -853,7 +899,59 @@ export const RemoteJobsSection = ({
     window.open(job.applicationUrl, "_blank", "noopener,noreferrer");
   };
 
-  if (activeJobId) {
+  /** The open job: its whole page on a phone, or the right-hand pane. */
+  const renderDetail = (embedded: boolean) =>
+    detailPending && !listJob ? (
+      <div className="flex items-center justify-center py-16">
+        <Loader2 className="h-6 w-6 animate-spin text-slate-500" />
+      </div>
+    ) : detailPending && listJob ? (
+      // Header fields are already in hand from the result list, so show the
+      // job immediately and keep only the description in a loading state.
+      <JobDetail
+        embedded={embedded}
+        job={listJob}
+        descriptionLoading
+        onScan={() => {}}
+        onApply={() => handleApply(listJob)}
+        saved={savedIds.has(listJob.id)}
+        saving={pendingSaveIds.includes(listJob.id)}
+        onToggleSave={() => toggleSaved(listJob)}
+      />
+    ) : !selectedJob ? (
+      <div
+        className={cn(
+          "p-8 text-center",
+          !embedded && "rounded-xl border border-slate-200 bg-white shadow-sm"
+        )}
+      >
+        <SearchX className="mx-auto h-8 w-8 text-slate-300" />
+        <h2 className="mt-3 text-base font-semibold text-slate-900">
+          {linkedJobError || "This job is no longer available."}
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Postings are removed once the source takes them down.
+        </p>
+        {embedded ? null : (
+          <Button className="mt-5 rounded-md" onClick={closeJob}>
+            {view === "saved" ? "Back to saved jobs" : "Back to search"}
+          </Button>
+        )}
+      </div>
+    ) : (
+      <JobDetail
+        embedded={embedded}
+        job={selectedJob}
+        onScan={() => handleScanJob(selectedJob)}
+        onApply={() => handleApply(selectedJob)}
+        saved={savedIds.has(selectedJob.id)}
+        saving={pendingSaveIds.includes(selectedJob.id)}
+        onToggleSave={() => toggleSaved(selectedJob)}
+      />
+    );
+
+  // A phone shows a picked job as its own page.
+  if (activeJobId && !isWide) {
     return (
       <section ref={detailTopRef} className="mx-auto max-w-4xl space-y-6">
         <Button
@@ -864,292 +962,314 @@ export const RemoteJobsSection = ({
           <ArrowLeft className="h-4 w-4" />
           {view === "saved" ? "Back to saved jobs" : "Back to jobs"}
         </Button>
-
-        {detailPending && !listJob ? (
-          <div className="flex items-center justify-center py-16">
-            <Loader2 className="h-6 w-6 animate-spin text-slate-500" />
-          </div>
-        ) : detailPending && listJob ? (
-          // Header fields are already in hand from the result list, so show the
-          // job immediately and keep only the description in a loading state.
-          <JobDetail
-            job={listJob}
-            descriptionLoading
-            onScan={() => {}}
-            onApply={() => handleApply(listJob)}
-            saved={savedIds.has(listJob.id)}
-            saving={pendingSaveIds.includes(listJob.id)}
-            onToggleSave={() => toggleSaved(listJob)}
-          />
-        ) : !selectedJob ? (
-          <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-            <SearchX className="mx-auto h-8 w-8 text-slate-300" />
-            <h2 className="mt-3 text-base font-semibold text-slate-900">
-              {linkedJobError || "This job is no longer available."}
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Postings are removed once the source takes them down.
-            </p>
-            <Button className="mt-5 rounded-md" onClick={closeJob}>
-              {view === "saved" ? "Back to saved jobs" : "Back to search"}
-            </Button>
-          </div>
-        ) : (
-          <JobDetail
-            job={selectedJob}
-            onScan={() => handleScanJob(selectedJob)}
-            onApply={() => handleApply(selectedJob)}
-            saved={savedIds.has(selectedJob.id)}
-            saving={pendingSaveIds.includes(selectedJob.id)}
-            onToggleSave={() => toggleSaved(selectedJob)}
-          />
-        )}
+        {renderDetail(false)}
       </section>
     );
   }
 
-  const activeSaved = savedJobs.filter((job) => !job.expired);
-  const expiredSaved = savedJobs.filter((job) => job.expired);
+  // The first-run tour ends here.
+  const searchCard = (
+    <div
+      data-tour="remote-jobs-search"
+      className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+    >
+      <form onSubmit={handleSearch} className="space-y-3">
+        <label
+          htmlFor="remote-jobs-search"
+          className="text-sm font-medium text-slate-600"
+        >
+          Search jobs
+        </label>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              id="remote-jobs-search"
+              className="rounded-md pl-9"
+              placeholder="React Developer"
+              value={queryInput}
+              onChange={(event) => setQueryInput(event.target.value)}
+              enterKeyHint="search"
+            />
+          </div>
+          {/* Search and Filters share a row: beside the field from `sm`, and
+              under it on phones, where three full-width controls would
+              push the results down. Filters stay folded away until asked
+              for; the badge counts the ones in use, so a folded panel never
+              hides an active filter. */}
+          <div className="flex gap-2">
+            <Button type="submit" className="flex-1 rounded-md sm:flex-none" disabled={loading}>
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Search className="h-4 w-4" />
+              )}
+              Search
+            </Button>
+            <button
+              type="button"
+              onClick={() => setShowFilters((prev) => !prev)}
+              aria-expanded={showFilters}
+              aria-controls="remote-jobs-filters"
+              className={cn(
+                "inline-flex h-11 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 md:h-9",
+                showFilters ? "border-slate-300 bg-slate-50" : "border-slate-200"
+              )}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              Filters
+              {activeFilterCount > 0 && (
+                <span className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <div
+        id="remote-jobs-filters"
+        className={cn(
+          "mt-4 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-5",
+          showFilters ? "grid" : "hidden"
+        )}
+      >
+        {FILTER_FIELDS.map((field) => (
+          <div key={field.key} className="space-y-1.5">
+            <label
+              htmlFor={`remote-jobs-filter-${field.key}`}
+              className="text-xs font-medium text-slate-500"
+            >
+              {field.label}
+            </label>
+            <select
+              id={`remote-jobs-filter-${field.key}`}
+              className={SELECT_CLASS}
+              value={filters[field.key]}
+              onChange={(event) => updateFilter(field.key, event.target.value)}
+            >
+              <option value="">{field.anyLabel}</option>
+              {field.options.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        ))}
+        {activeFilterCount > 0 && (
+          <div className="flex items-end sm:col-span-2 lg:col-span-5">
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-xs font-medium text-slate-500 underline hover:text-slate-700"
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  /**
+   * The search results: cards on a phone, or compact rows in the list pane
+   * with the open one marked.
+   */
+  const renderResults = (compact: boolean) => {
+    const state = (content: React.ReactNode) => (compact ? <div className="p-4">{content}</div> : content);
+    if (loading) {
+      return (
+        <div className="flex items-center justify-center py-16">
+          <Loader2 className="h-6 w-6 animate-spin text-slate-500" />
+        </div>
+      );
+    }
+    if (error) {
+      return state(
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
+          <h2 className="text-base font-semibold text-amber-900">Job search is unavailable</h2>
+          <p className="mt-1 text-sm text-amber-800">{error}</p>
+          <Button
+            variant="outline"
+            className="mt-4 rounded-md"
+            onClick={() => runSearch(queryInput, filters)}
+          >
+            Try again
+          </Button>
+        </div>
+      );
+    }
+    if (!hasSearched) {
+      return state(
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <Search className="mx-auto h-8 w-8 text-slate-300" />
+          <h2 className="mt-3 text-base font-semibold text-slate-900">
+            Find your next remote or hybrid job
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Search for a role above, or narrow it down with the filters.
+          </p>
+        </div>
+      );
+    }
+    if (!jobs.length) {
+      return state(
+        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
+          <SearchX className="mx-auto h-8 w-8 text-slate-300" />
+          <h2 className="mt-3 text-base font-semibold text-slate-900">No matching jobs found</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Try a different job title or broaden your filters.
+          </p>
+        </div>
+      );
+    }
+
+    return (
+      <div className={compact ? "" : "space-y-3"}>
+        {/* "Showing", not a total: more pages load as the user scrolls, and
+            without a plan the count is the three that are open. */}
+        <div
+          className={cn(
+            compact &&
+              "sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur"
+          )}
+        >
+          <p className="text-sm text-slate-500">
+            Showing {openJobs.length} {openJobs.length === 1 ? "job" : "jobs"}
+          </p>
+          {autoNote && <p className={cn("text-xs text-slate-400", !compact && "mt-1")}>{autoNote}</p>}
+        </div>
+
+        {openJobs.map((job) =>
+          compact ? (
+            <JobRow
+              key={job.id}
+              job={job}
+              selected={job.id === activeJobId}
+              onSelect={() => openJob(job)}
+              saved={savedIds.has(job.id)}
+              saving={pendingSaveIds.includes(job.id)}
+              onToggleSave={() => toggleSaved(job)}
+            />
+          ) : (
+            <JobCard
+              key={job.id}
+              job={job}
+              onView={() => openJob(job)}
+              saved={savedIds.has(job.id)}
+              saving={pendingSaveIds.includes(job.id)}
+              onToggleSave={() => toggleSaved(job)}
+            />
+          )
+        )}
+
+        {/* Without a plan the list stops after three, and the remainder is
+            shown blurred so the depth of the results is still visible. The
+            cards are inert and hidden from assistive tech — this is a teaser,
+            not content someone can reach. */}
+        {lockedJobs.length > 0 && (
+          <div className="relative">
+            <div aria-hidden="true" className={cn("select-none blur-[6px]", !compact && "space-y-3")}>
+              {lockedJobs.map((job) => (
+                <div key={job.id} className="pointer-events-none">
+                  {compact ? <JobRow job={job} /> : <JobCard job={job} onView={() => {}} />}
+                </div>
+              ))}
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-slate-50/40 to-slate-50"
+            />
+          </div>
+        )}
+
+        {/* Only when results were actually held back. A free search that
+            returned three or fewer has nothing locked, so claiming otherwise
+            would be a false upsell. */}
+        {withheldResults && state(<UpgradePrompt router={router} />)}
+
+        {/* Scroll sentinel — crossing into view pulls the next page. */}
+        {hasFullAccess && <div ref={loadMoreRef} aria-hidden className="h-px w-full" />}
+
+        {loadingMore && (
+          <div
+            className="flex items-center justify-center gap-2 py-6 text-sm text-slate-500"
+            aria-live="polite"
+          >
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading more jobs…
+          </div>
+        )}
+
+        {!withheldResults && !hasMore && !loadingMore && (
+          <p className="px-4 py-6 text-center text-xs text-slate-400">
+            That&apos;s every job we found. Try a different title or broaden your filters for more.
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  const renderSaved = (compact: boolean) => (
+    <SavedJobsList
+      compact={compact}
+      selectedId={activeJobId}
+      status={savedStatus}
+      active={activeSaved}
+      expired={expiredSaved}
+      pendingIds={pendingSaveIds}
+      onRetry={loadSavedJobs}
+      onBrowse={() => showView("search")}
+      onView={openJob}
+      onRemove={(job) => setJobSaved(job, false, { undoable: true })}
+      onClearExpired={clearExpiredSaved}
+      onFindSimilar={findSimilar}
+    />
+  );
 
   return (
-    <section className="mx-auto max-w-5xl space-y-6">
+    <section className={cn("mx-auto space-y-6", isWide ? "max-w-7xl" : "max-w-5xl")}>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <SectionHeading />
         <ViewSwitch view={view} savedCount={savedJobs.length} onChange={showView} />
       </div>
 
-      {view === "saved" ? (
-        <SavedJobsList
-          status={savedStatus}
-          active={activeSaved}
-          expired={expiredSaved}
-          pendingIds={pendingSaveIds}
-          onRetry={loadSavedJobs}
-          onBrowse={() => showView("search")}
-          onView={openJob}
-          onRemove={(job) => setJobSaved(job, false, { undoable: true })}
-          onClearExpired={clearExpiredSaved}
-          onFindSimilar={findSimilar}
-        />
-      ) : (
-        <>
-          {/* The first-run tour ends here. */}
+      {view === "search" ? searchCard : null}
+
+      {isWide ? (
+        // The list and the open job side by side, each scrolling on its own,
+        // together filling the screen below the dashboard's header.
+        <div className="flex h-[calc(100dvh-8rem)] min-h-[560px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
           <div
-            data-tour="remote-jobs-search"
-            className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5"
+            ref={listPaneRef}
+            className="touch-scroll w-[24rem] shrink-0 overflow-y-auto border-r border-slate-200 xl:w-[27rem]"
           >
-            <form onSubmit={handleSearch} className="space-y-3">
-              <label
-                htmlFor="remote-jobs-search"
-                className="text-sm font-medium text-slate-600"
-              >
-                Search jobs
-              </label>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <Input
-                    id="remote-jobs-search"
-                    className="rounded-md pl-9"
-                    placeholder="React Developer"
-                    value={queryInput}
-                    onChange={(event) => setQueryInput(event.target.value)}
-                    enterKeyHint="search"
-                  />
-                </div>
-                {/* Search and Filters share a row: beside the field from `sm`, and
-                    under it on phones, where three full-width controls would
-                    push the results down. Filters stay folded away until asked
-                    for; the badge counts the ones in use, so a folded panel never
-                    hides an active filter. */}
-                <div className="flex gap-2">
-                  <Button type="submit" className="flex-1 rounded-md sm:flex-none" disabled={loading}>
-                    {loading ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Search className="h-4 w-4" />
-                    )}
-                    Search
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={() => setShowFilters((prev) => !prev)}
-                    aria-expanded={showFilters}
-                    aria-controls="remote-jobs-filters"
-                    className={cn(
-                      "inline-flex h-11 shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 md:h-9",
-                      showFilters ? "border-slate-300 bg-slate-50" : "border-slate-200"
-                    )}
-                  >
-                    <SlidersHorizontal className="h-4 w-4" />
-                    Filters
-                    {activeFilterCount > 0 && (
-                      <span className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                        {activeFilterCount}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              </div>
-            </form>
-
-            <div
-              id="remote-jobs-filters"
-              className={cn(
-                "mt-4 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-5",
-                showFilters ? "grid" : "hidden"
-              )}
-            >
-              {FILTER_FIELDS.map((field) => (
-                <div key={field.key} className="space-y-1.5">
-                  <label
-                    htmlFor={`remote-jobs-filter-${field.key}`}
-                    className="text-xs font-medium text-slate-500"
-                  >
-                    {field.label}
-                  </label>
-                  <select
-                    id={`remote-jobs-filter-${field.key}`}
-                    className={SELECT_CLASS}
-                    value={filters[field.key]}
-                    onChange={(event) => updateFilter(field.key, event.target.value)}
-                  >
-                    <option value="">{field.anyLabel}</option>
-                    {field.options.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
-              {activeFilterCount > 0 && (
-                <div className="flex items-end sm:col-span-2 lg:col-span-5">
-                  <button
-                    type="button"
-                    onClick={clearFilters}
-                    className="text-xs font-medium text-slate-500 underline hover:text-slate-700"
-                  >
-                    Clear filters
-                  </button>
-                </div>
-              )}
-            </div>
+            {view === "saved" ? renderSaved(true) : renderResults(true)}
           </div>
-
-          {loading ? (
-            <div className="flex items-center justify-center py-16">
-              <Loader2 className="h-6 w-6 animate-spin text-slate-500" />
-            </div>
-          ) : error ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
-              <h2 className="text-base font-semibold text-amber-900">
-                Job search is unavailable
-              </h2>
-              <p className="mt-1 text-sm text-amber-800">{error}</p>
-              <Button
-                variant="outline"
-                className="mt-4 rounded-md"
-                onClick={() => runSearch(queryInput, filters)}
-              >
-                Try again
-              </Button>
-            </div>
-          ) : !hasSearched ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-              <Search className="mx-auto h-8 w-8 text-slate-300" />
-              <h2 className="mt-3 text-base font-semibold text-slate-900">
-                Find your next remote or hybrid job
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Search for a role above, or narrow it down with the filters.
-              </p>
-            </div>
-          ) : !jobs.length ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-              <SearchX className="mx-auto h-8 w-8 text-slate-300" />
-              <h2 className="mt-3 text-base font-semibold text-slate-900">
-                No matching jobs found
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Try a different job title or broaden your filters.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {/* "Showing", not a total: more pages load as the user scrolls,
-                    and without a plan the count is the three that are open. */}
-                <p className="text-sm text-slate-500">
-                  Showing {openJobs.length}{" "}
-                  {openJobs.length === 1 ? "job" : "jobs"}
+          <div ref={detailPaneRef} className="touch-scroll min-w-0 flex-1 overflow-y-auto">
+            {activeJobId ? (
+              renderDetail(true)
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
+                  <Briefcase className="h-6 w-6" />
+                </span>
+                <p className="mt-3 text-sm font-medium text-slate-700">
+                  {loading ? "Finding jobs…" : "Pick a job to see the details"}
+                </p>
+                <p className="mt-1 max-w-xs text-sm text-slate-500">
+                  The full description, salary and a one-click scan against your resume show up here.
                 </p>
               </div>
-              {autoNote && <p className="-mt-1 text-xs text-slate-400">{autoNote}</p>}
-
-              {openJobs.map((job) => (
-                <JobCard
-                  key={job.id}
-                  job={job}
-                  onView={() => openJob(job)}
-                  saved={savedIds.has(job.id)}
-                  saving={pendingSaveIds.includes(job.id)}
-                  onToggleSave={() => toggleSaved(job)}
-                />
-              ))}
-
-              {/* Without a plan the list stops after three, and the remainder is
-                  shown blurred so the depth of the results is still visible. The
-                  cards are inert and hidden from assistive tech — this is a teaser,
-                  not content someone can reach. */}
-              {lockedJobs.length > 0 && (
-                <div className="relative">
-                  <div
-                    aria-hidden="true"
-                    className="space-y-3 select-none blur-[6px]"
-                  >
-                    {lockedJobs.map((job) => (
-                      <div key={job.id} className="pointer-events-none">
-                        <JobCard job={job} onView={() => {}} />
-                      </div>
-                    ))}
-                  </div>
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-slate-50/40 to-slate-50"
-                  />
-                </div>
-              )}
-
-              {/* Only when results were actually held back. A free search that
-                  returned three or fewer has nothing locked, so claiming otherwise
-                  would be a false upsell. */}
-              {withheldResults && <UpgradePrompt router={router} />}
-
-              {/* Scroll sentinel — crossing into view pulls the next page. */}
-              {hasFullAccess && (
-                <div ref={loadMoreRef} aria-hidden className="h-px w-full" />
-              )}
-
-              {loadingMore && (
-                <div
-                  className="flex items-center justify-center gap-2 py-6 text-sm text-slate-500"
-                  aria-live="polite"
-                >
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Loading more jobs…
-                </div>
-              )}
-
-              {!withheldResults && !hasMore && !loadingMore && (
-                <p className="py-6 text-center text-xs text-slate-400">
-                  That&apos;s every job we found. Try a different title or
-                  broaden your filters for more.
-                </p>
-              )}
-            </div>
-          )}
-        </>
+            )}
+          </div>
+        </div>
+      ) : view === "saved" ? (
+        renderSaved(false)
+      ) : (
+        renderResults(false)
       )}
     </section>
   );
@@ -1234,6 +1354,8 @@ const SaveJobButton = ({
 );
 
 const SavedJobsList = ({
+  compact = false,
+  selectedId = "",
   status,
   active,
   expired,
@@ -1245,6 +1367,9 @@ const SavedJobsList = ({
   onClearExpired,
   onFindSimilar,
 }: {
+  /** Rows in the list pane, beside the open job, rather than cards. */
+  compact?: boolean;
+  selectedId?: string;
   status: "loading" | "ready" | "error";
   active: SavedRemoteJob[];
   expired: SavedRemoteJob[];
@@ -1263,8 +1388,9 @@ const SavedJobsList = ({
       </div>
     );
   }
+  const pad = (content: React.ReactNode) => (compact ? <div className="p-4">{content}</div> : content);
   if (status === "error") {
-    return (
+    return pad(
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 shadow-sm">
         <h2 className="text-base font-semibold text-amber-900">
           Your saved jobs didn&apos;t load
@@ -1279,7 +1405,7 @@ const SavedJobsList = ({
     );
   }
   if (!active.length && !expired.length) {
-    return (
+    return pad(
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
         <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
           <Bookmark className="h-6 w-6" />
@@ -1298,26 +1424,45 @@ const SavedJobsList = ({
   }
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-slate-500" aria-live="polite">
+    <div className={compact ? "" : "space-y-3"}>
+      <p
+        className={cn(
+          "text-sm text-slate-500",
+          compact && "sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-4 py-2.5 backdrop-blur"
+        )}
+        aria-live="polite"
+      >
         {active.length} saved {active.length === 1 ? "job" : "jobs"}
         {expired.length ? ` · ${expired.length} expired` : ""}
       </p>
 
-      {active.map((job) => (
-        <JobCard
-          key={job.id}
-          job={job}
-          savedAt={job.savedAt}
-          onView={() => onView(job)}
-          saved
-          saving={pendingIds.includes(job.id)}
-          onToggleSave={() => onRemove(job)}
-        />
-      ))}
+      {active.map((job) =>
+        compact ? (
+          <JobRow
+            key={job.id}
+            job={job}
+            savedAt={job.savedAt}
+            selected={job.id === selectedId}
+            onSelect={() => onView(job)}
+            saved
+            saving={pendingIds.includes(job.id)}
+            onToggleSave={() => onRemove(job)}
+          />
+        ) : (
+          <JobCard
+            key={job.id}
+            job={job}
+            savedAt={job.savedAt}
+            onView={() => onView(job)}
+            saved
+            saving={pendingIds.includes(job.id)}
+            onToggleSave={() => onRemove(job)}
+          />
+        )
+      )}
 
       {expired.length > 0 && (
-        <div className={cn("space-y-3", active.length > 0 && "pt-4")}>
+        <div className={cn("space-y-3", compact ? "p-4" : active.length > 0 && "pt-4")}>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
@@ -1461,6 +1606,97 @@ const WorkplaceBadge = ({ job }: { job: RemoteJob }) => (
   </span>
 );
 
+/**
+ * A job in the list pane: compact, the way LinkedIn lists them. The whole row
+ * opens the job; the title stays a link where the source asks for one
+ * (startup.jobs), and the bookmark saves without opening.
+ */
+const JobRow = ({
+  job,
+  selected = false,
+  onSelect,
+  saved = false,
+  saving = false,
+  onToggleSave,
+  savedAt,
+}: {
+  job: RemoteJob;
+  selected?: boolean;
+  /** Left out for the blurred preview rows, which can't be opened. */
+  onSelect?: () => void;
+  saved?: boolean;
+  saving?: boolean;
+  onToggleSave?: () => void;
+  savedAt?: string;
+}) => {
+  const posted = formatPostedAt(job.postedAt);
+  const savedOn = savedAt ? formatSavedOn(savedAt) : "";
+  const titleLinks = job.source === "startupjobs" && Boolean(job.sourceUrl);
+  return (
+    <article
+      className={cn(
+        "relative flex gap-3 border-b border-slate-100 px-4 py-4 transition-colors",
+        selected ? "bg-slate-50" : "hover:bg-slate-50/70"
+      )}
+    >
+      {selected ? (
+        <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-slate-900" />
+      ) : null}
+      {onSelect ? (
+        <button
+          type="button"
+          aria-label={`${job.title}${job.companyName ? `, ${job.companyName}` : ""}`}
+          aria-current={selected ? "true" : undefined}
+          onClick={onSelect}
+          className="absolute inset-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/25"
+        />
+      ) : null}
+      <CompanyLogo job={job} size="sm" />
+      <div className="min-w-0 flex-1">
+        <h3
+          className={cn(
+            "line-clamp-2 text-[15px] font-semibold leading-snug",
+            selected ? "text-slate-900" : "text-slate-800"
+          )}
+        >
+          {titleLinks ? (
+            <span className="relative z-10">
+              <JobTitle job={job} className="" />
+            </span>
+          ) : (
+            job.title
+          )}
+        </h3>
+        {job.companyName ? (
+          <p className="mt-0.5 truncate text-sm text-slate-600">{job.companyName}</p>
+        ) : null}
+        <p className="mt-0.5 truncate text-sm text-slate-500">{placeLine(job)}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+          <WorkplaceBadge job={job} />
+          {job.salary ? <span className="truncate text-slate-500">{job.salary}</span> : null}
+          {savedOn ? <span>Saved {savedOn}</span> : posted ? <span>{posted}</span> : null}
+        </div>
+      </div>
+      {onToggleSave ? (
+        <button
+          type="button"
+          aria-pressed={saved}
+          aria-label={saved ? "Remove from saved jobs" : "Save this job for later"}
+          title={saved ? "Remove from saved jobs" : "Save this job for later"}
+          disabled={saving}
+          onClick={onToggleSave}
+          className={cn(
+            "relative z-10 -mr-1 -mt-1 h-8 w-8 shrink-0 rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 disabled:opacity-50",
+            saved && "text-slate-900"
+          )}
+        >
+          <Bookmark className={cn("mx-auto h-4 w-4", saved && "fill-current")} />
+        </button>
+      ) : null}
+    </article>
+  );
+};
+
 const JobCard = ({
   job,
   onView,
@@ -1600,7 +1836,10 @@ const JobDetail = ({
   saved,
   saving,
   onToggleSave,
+  embedded = false,
 }: {
+  /** In the right-hand pane: one panel divided by rules, not separate cards. */
+  embedded?: boolean;
   job: RemoteJob;
   onScan: () => void;
   onApply: () => void;
@@ -1670,9 +1909,13 @@ const JobDetail = ({
     </div>
   );
 
+  const block = embedded
+    ? "border-b border-slate-200 bg-white p-6 last:border-b-0 xl:px-8"
+    : "rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6";
+
   return (
-    <div className="space-y-4">
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+    <div className={embedded ? "" : "space-y-4"}>
+      <div className={block}>
         <div className="flex items-start gap-3 sm:gap-4">
           <CompanyLogo job={job} size="lg" />
           <div className="min-w-0 flex-1">
@@ -1734,7 +1977,7 @@ const JobDetail = ({
         ) : null}
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+      <div className={block}>
         <h2 className="text-sm font-semibold text-slate-900">Job description</h2>
         {descriptionLoading ? (
           <div className="mt-4 space-y-2" aria-busy="true">
@@ -1807,12 +2050,12 @@ const JobDetail = ({
 
       {/* Repeated at the foot so the CTA is reachable after a long description
           without scrolling back up. */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+      <div className={cn(block, embedded && "bg-slate-50")}>
         <p className="text-sm font-semibold text-slate-900">
           Ready for this role?
         </p>
         <p className="mt-0.5 text-sm text-slate-500">
-          Scan this job against your base resume to see your match, then tailor
+          Scan this job against your resume to see your match, then tailor
           it before you apply.
         </p>
         <div className="mt-4">{actions}</div>

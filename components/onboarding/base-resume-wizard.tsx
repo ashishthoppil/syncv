@@ -22,7 +22,16 @@ import {
   type ResumePhotoField,
 } from "@/components/dashboard/resume-form";
 import type { Assist } from "@/components/dashboard/cv-assist";
-import { createBaseResume, DEFAULT_BASE_RESUME_NAME } from "@/lib/base-resume";
+import {
+  createBaseResume,
+  DEFAULT_BASE_RESUME_NAME,
+  updateBaseResume,
+  type BaseResumeRecord,
+} from "@/lib/base-resume";
+import type {
+  ResumeTemplateId,
+  ResumeTemplateThemeOverrides,
+} from "@/components/resume-templates/types";
 
 type WizardUser = { id?: string; email?: string } | null;
 
@@ -52,15 +61,6 @@ const STEPS: Step[] = [
     isComplete: stepHasContent.personal,
   },
   {
-    key: "summary",
-    title: "Professional summary",
-    description: "A short summary of who you are — or generate one.",
-    render: (draft, update, assist) => (
-      <SummaryCard draft={draft} update={update} assist={assist} />
-    ),
-    isComplete: stepHasContent.summary,
-  },
-  {
     key: "skills",
     title: "Skills",
     description: "Add your skills — each is sorted into a category.",
@@ -84,6 +84,18 @@ const STEPS: Step[] = [
       />
     ),
     skippable: true,
+  },
+  // After skills and experience: the summary is written from them, and
+  // Generate needs both to work from.
+  {
+    key: "summary",
+    title: "Professional summary",
+    description:
+      "A short summary of who you are. Write your own, or generate one from the skills and experience you just added.",
+    render: (draft, update, assist) => (
+      <SummaryCard draft={draft} update={update} assist={assist} />
+    ),
+    isComplete: stepHasContent.summary,
   },
   {
     key: "projects",
@@ -155,20 +167,45 @@ type BaseResumeWizardProps = {
   user: WizardUser;
   initialDraft: BaseResumeDraft;
   mode: "upload" | "manual";
-  onComplete: () => void;
+  /** A resume that is already saved: finishing updates it instead of adding one. */
+  existing?: {
+    id: string;
+    name: string;
+    template: ResumeTemplateId;
+    overrides?: ResumeTemplateThemeOverrides;
+  };
+  /** Shown as Back on the first step, for a wizard opened from somewhere to return to. */
+  onCancel?: () => void;
+  /** The step to open on (a step key, e.g. "summary"); the first by default. */
+  initialStepKey?: string;
+  /** Called with the saved resume. */
+  onComplete: (record: BaseResumeRecord) => void;
 };
 
 export const BaseResumeWizard = ({
   user,
   initialDraft,
   mode,
+  existing,
+  onCancel,
+  initialStepKey,
   onComplete,
 }: BaseResumeWizardProps) => {
   const [draft, setDraft] = useState<BaseResumeDraft>(initialDraft);
   // Lives here, not in the step cards, so a used Rephrase / Generate button
   // stays used when the user steps away and comes back.
   const assist = useBaseResumeAssist(draft, setDraft);
-  const [stepIndex, setStepIndex] = useState(0);
+  const [stepIndex, setStepIndex] = useState(() =>
+    Math.max(
+      0,
+      STEPS.filter(
+        (step) =>
+          step.key !== "additional" ||
+          mode === "upload" ||
+          initialDraft.additionalSections.length > 0
+      ).findIndex((step) => step.key === initialStepKey)
+    )
+  );
   const [saving, setSaving] = useState(false);
 
   const update = (patch: Partial<BaseResumeDraft>) =>
@@ -200,7 +237,10 @@ export const BaseResumeWizard = ({
     }
     if (!isLast) setStepIndex((i) => i + 1);
   };
-  const goBack = () => setStepIndex((i) => Math.max(0, i - 1));
+  const goBack = () => {
+    if (stepIndex === 0) onCancel?.();
+    else setStepIndex((i) => i - 1);
+  };
   const skip = () => {
     if (!isLast) setStepIndex((i) => i + 1);
   };
@@ -216,17 +256,24 @@ export const BaseResumeWizard = ({
     }
     setSaving(true);
     try {
-      await createBaseResume(user, {
-        name: DEFAULT_BASE_RESUME_NAME,
-        draft,
-        template: "bold-modern",
-        isDefault: true,
-      });
-      toast.success("Base resume saved.");
-      onComplete();
+      const record = existing
+        ? await updateBaseResume(user, existing.id, {
+            name: existing.name,
+            draft,
+            template: existing.template,
+            overrides: existing.overrides,
+          })
+        : await createBaseResume(user, {
+            name: DEFAULT_BASE_RESUME_NAME,
+            draft,
+            template: "bold-modern",
+            isDefault: true,
+          });
+      toast.success(existing ? "Changes saved." : "Resume saved.");
+      onComplete(record);
     } catch (error: unknown) {
       const message =
-        error instanceof Error ? error.message : "Failed to save your base resume.";
+        error instanceof Error ? error.message : "Failed to save your resume.";
       toast.error(message);
     } finally {
       setSaving(false);
@@ -263,7 +310,7 @@ export const BaseResumeWizard = ({
           variant="ghost"
           className="rounded-md"
           onClick={goBack}
-          disabled={stepIndex === 0 || saving}
+          disabled={(stepIndex === 0 && !onCancel) || saving}
         >
           <ArrowLeft className="mr-2 h-4 w-4" /> Back
         </Button>

@@ -26,6 +26,18 @@ export type ResumeTemplateTheme = {
   baseFontSize: number;
   lineHeight: number;
   sectionSpacing: number;
+  // The horizontal rules under the header and on section headings. Absent
+  // means shown, so templates and saved resumes from before it keep theirs.
+  showDividers?: boolean;
+  // The icons beside each contact detail, on templates that draw them. Absent
+  // means shown; off, the details sit in a plain row with separators.
+  showIcons?: boolean;
+  // Extra space at the left and right of the page, in px, inside the PDF's
+  // fixed 12mm page margins. Absent means the original 24px.
+  sideMargin?: number;
+  // The page's top and bottom margin, in mm, on every page (the PDF's @page
+  // margin). Absent means the original 18mm.
+  verticalMargin?: number;
 };
 
 export type ResumeTemplateThemeOverrides = Partial<ResumeTemplateTheme>;

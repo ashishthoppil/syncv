@@ -44,7 +44,27 @@ import {
   speechLocaleFor,
   speechLocaleLabel,
 } from "@/lib/speech-locales";
-import type { InterviewJob, MockAnswer, MockOverview, MockSession } from "./types";
+import type { InterviewJob, MockAnswer, MockOverview, MockSession, VoicePart } from "./types";
+
+// What the interviewer says before question `index`, and at the end. An
+// interview started before lines were cut into parts speaks each whole line.
+const lineParts = (session: MockSession, index: number): VoicePart[] =>
+  session.script?.lineParts?.[index] || [
+    {
+      key: `line-${index}`,
+      text: session.script?.lines[index] || session.questions[index]?.question || "",
+      clip: null,
+    },
+  ];
+const outroParts = (session: MockSession | null): VoicePart[] =>
+  session?.script?.outroParts || [{ key: "outro", text: session?.script?.outro || "", clip: null }];
+// A line's last part is its question, so repeating it replays a clip already fetched.
+const questionPart = (session: MockSession, index: number): VoicePart =>
+  session.script?.lineParts?.[index]?.at(-1) || {
+    key: `question-${index}`,
+    text: session.script?.questions[index] || session.questions[index].question,
+    clip: null,
+  };
 
 type Phase = "lobby" | "starting" | "call" | "wrapping" | "report";
 type Stage = "speaking" | "answering" | "saving";
@@ -315,11 +335,14 @@ export const MockInterviewDialog = ({
     setStage("speaking");
     recognition.abort();
     recognition.reset("");
-    const line = current.script?.lines[questionIndex] || current.questions[questionIndex]?.question || "";
-    const finished = await voice.speak(`line-${questionIndex}`, line);
+    const finished = await voice.speak(lineParts(current, questionIndex));
     if (!finished) return;
     beginAnswer();
-    voice.prefetch(questionIndex + 1 < current.questions.length ? `line-${questionIndex + 1}` : "outro");
+    voice.prefetch(
+      questionIndex + 1 < current.questions.length
+        ? lineParts(current, questionIndex + 1)
+        : outroParts(current)
+    );
   };
 
   // The first question waits for the render after the session arrives, so
@@ -417,10 +440,9 @@ export const MockInterviewDialog = ({
   const wrapUp = async () => {
     setPhase("wrapping");
     recognition.abort();
-    const outro = session?.script?.outro || "";
     // The review runs while the interviewer signs off; the report opens once
     // both are done, so the goodbye is never cut short.
-    const [, completed] = await Promise.all([voice.speak("outro", outro), finish()]);
+    const [, completed] = await Promise.all([voice.speak(outroParts(session)), finish()]);
     if (completed) setPhase("report");
   };
 
@@ -446,10 +468,7 @@ export const MockInterviewDialog = ({
     const kept = wasListening ? await recognition.stop() : recognition.text;
     const wasAnswering = stage === "answering";
     setStage("speaking");
-    const finished = await voice.speak(
-      `question-${index}`,
-      session.script?.questions[index] || session.questions[index].question
-    );
+    const finished = await voice.speak([questionPart(session, index)]);
     if (!finished) return;
     if (!wasAnswering) {
       beginAnswer();
@@ -1079,8 +1098,8 @@ const Lobby = ({
               </label>
               <p className="mt-0.5 text-xs text-white/50">
                 {overview?.candidate.experienceYears !== null && overview?.candidate.experienceYears !== undefined
-                  ? "From your base resume. Questions are pitched to match."
-                  : "Not on your base resume yet. Pick it so the questions match your level."}
+                  ? "From your default resume. Questions are pitched to match."
+                  : "Not on your resume yet. Pick it so the questions match your level."}
               </p>
               <div className="mt-3 flex items-center gap-3">
                 <select

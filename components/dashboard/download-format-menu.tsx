@@ -75,6 +75,7 @@ export const SplitDownloadButton = ({
   disabled = false,
   onDownload,
   className,
+  variant = "default",
   "data-tour": dataTour,
 }: {
   label: string;
@@ -82,10 +83,13 @@ export const SplitDownloadButton = ({
   disabled?: boolean;
   onDownload: (format: DocFormat) => void;
   className?: string;
+  /** Outline sits among other outline buttons, as in the Resumes editor. */
+  variant?: "default" | "outline";
   "data-tour"?: string;
 }) => (
   <div data-tour={dataTour} className={cn("flex min-w-0", className)}>
     <Button
+      variant={variant}
       className="min-w-0 flex-1 rounded-md rounded-r-none"
       disabled={disabled || busy}
       onClick={() => onDownload("pdf")}
@@ -97,8 +101,12 @@ export const SplitDownloadButton = ({
       onPick={onDownload}
       trigger={
         <Button
+          variant={variant}
           aria-label="More download formats"
-          className="rounded-md rounded-l-none border-l border-white/20 px-2.5 md:px-2"
+          className={cn(
+            "rounded-md rounded-l-none px-2.5 md:px-2",
+            variant === "outline" ? "border-l-0" : "border-l border-white/20"
+          )}
           disabled={disabled || busy}
         >
           <ChevronDown />

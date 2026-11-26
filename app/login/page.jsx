@@ -250,42 +250,46 @@ export default function Login() {
                   />
                 </div>
 
-                <div className="space-y-2 text-left">
-                  <div className="flex items-center justify-between">
-                    <label className="text-sm font-medium text-slate-600">
+                <div className="relative text-left">
+                  <div className="space-y-2">
+                    <label className="block text-sm font-medium text-slate-600">
                       Password
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setForgotPasswordMode(true)}
-                      className="text-xs text-primary hover:underline"
-                    >
-                      Forgot password?
-                    </button>
+                    <div className="relative">
+                      <Input
+                        type={showPassword ? "text" : "password"}
+                        name="password"
+                        autoComplete="current-password"
+                        placeholder="••••••••"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="pr-10"
+                      />
+                      {/* Out of the tab order, so Tab moves from field to field. */}
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 transition-colors hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                        onClick={() => setShowPassword((current) => !current)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
-                  <div className="relative">
-                    <Input
-                      type={showPassword ? "text" : "password"}
-                      name="password"
-                      autoComplete="current-password"
-                      placeholder="••••••••"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="pr-10"
-                    />
-                    <button
-                      type="button"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 transition-colors hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-                      onClick={() => setShowPassword((current) => !current)}
-                      aria-label={showPassword ? "Hide password" : "Show password"}
-                    >
-                      {showPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
+                  {/* Shown beside the label but placed after the field, so Tab
+                      goes from the email straight to the password. */}
+                  <button
+                    type="button"
+                    onClick={() => setForgotPasswordMode(true)}
+                    className="absolute right-0 top-0.5 text-xs text-primary hover:underline"
+                  >
+                    Forgot password?
+                  </button>
                 </div>
 
                 {error && (

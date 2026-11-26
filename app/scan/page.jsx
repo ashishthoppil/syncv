@@ -18,7 +18,7 @@ import { BaseResumeSection } from "@/components/dashboard/base-resume-section";
 import { HelpCenterSection } from "@/components/dashboard/help-center-section";
 import { RemoteJobsSection } from "@/components/dashboard/remote-jobs-section";
 import { SCAN_SOURCE_REMOTE_JOBS } from "@/lib/scan-sources";
-import { Loader2, LogOut, LayoutDashboard } from "lucide-react";
+import { Loader2, LogOut, LayoutDashboard, Sparkles } from "lucide-react";
 import { toast } from "react-toastify";
 import { Logo } from "@/components/navbar/logo";
 import {
@@ -44,8 +44,8 @@ const sectionMap = {
 const sectionLabels = {
   scan: "Scan",
   "create-cv": "Create CV from Scratch",
-  "base-resume": "Base Resume",
-  profile: "Base Resume",
+  "base-resume": "Resumes",
+  profile: "Resumes",
   "job-tracker": "Job Tracker",
   "remote-jobs": "Remote Jobs",
   "help-center": "Help Center",
@@ -262,6 +262,12 @@ const DashboardPageContent = () => {
     switchSection(sectionId);
   };
 
+  // A link to one resume (?resume=<id>, from onboarding) is acted on once; then
+  // it is dropped from the address so a reload doesn't reopen the welcome.
+  const clearResumeLink = useCallback(() => {
+    router.replace("/scan?section=base-resume");
+  }, [router]);
+
   // Remote Jobs hands the selected posting to the existing scanner: it fills the
   // same three fields the user would otherwise type, then switches section. The
   // source rides along so the analysis is recorded as having started here.
@@ -293,7 +299,15 @@ const DashboardPageContent = () => {
       return <CreateCvSection />;
     }
     if (isBaseResumeSection(activeSection) && !baseResumeLocked) {
-      return <BaseResumeSection user={user} />;
+      return (
+        <BaseResumeSection
+          user={user}
+          openResumeId={searchParams?.get("resume") || null}
+          welcome={searchParams?.get("welcome") === "1"}
+          onDeepLinkHandled={clearResumeLink}
+          onNavigate={handleSectionChange}
+        />
+      );
     }
     if (activeSection === "job-tracker") {
       return <JobTrackerSection subscriptionLocked={subscriptionLocked || !subscription.allowsJobTracker} />;
@@ -357,6 +371,11 @@ const DashboardPageContent = () => {
   // drops to a short form on phones and keeps the full sentence from `sm` up.
   const scansRemainingShortLabel = subscriptionLoading ? "…" : scanBalance.short;
 
+  // Pro is the top plan: anyone on Free or Remote Jobs has something to
+  // upgrade to. Held back while the plan loads so it can't flash for Pro.
+  const canUpgrade = !subscriptionLoading && !subscription.hasResumeTools;
+  const goToPlans = () => router.push("/scan?section=settings&scrollTo=dashboard-pricing");
+
   const dashboard = (
     <div className="flex min-h-screen bg-slate-50">
       <aside className="hidden lg:flex lg:w-64 flex-col border-r border-slate-200 bg-white/90 px-4 py-6 backdrop-blur sticky top-0 h-screen">
@@ -371,6 +390,27 @@ const DashboardPageContent = () => {
           onSelect={handleSectionChange}
           sections={visibleSections}
         />
+        {canUpgrade ? (
+          <div className="mt-6 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-700 p-4 text-white shadow-lg">
+            <p className="flex items-center gap-1.5 text-sm font-semibold">
+              <Sparkles className="h-4 w-4 text-amber-300" />
+              {subscription.hasActivePlan
+                ? `You're on ${subscription.planName || "Remote Jobs"}`
+                : "You're on the Free plan"}
+            </p>
+            <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+              {subscription.hasActivePlan
+                ? "Go Pro for unlimited scans, tailored resumes and cover letters, and interview practice."
+                : "Unlock unlimited scans, tailored resumes and cover letters, interview practice and the full Remote Jobs board."}
+            </p>
+            <Button
+              className="mt-3 h-9 w-full rounded-full bg-white text-slate-900 hover:bg-slate-100"
+              onClick={goToPlans}
+            >
+              Upgrade
+            </Button>
+          </div>
+        ) : null}
       </aside>
 
       <div className="flex-1 flex flex-col min-h-screen min-w-0">
@@ -413,6 +453,17 @@ const DashboardPageContent = () => {
                 <LayoutDashboard className="h-4 w-4" />
                 Dashboard
               </Button>
+              {/* Phones have no sidebar, so its Upgrade card lives up here. */}
+              {canUpgrade ? (
+                <Button
+                  size="sm"
+                  className="h-9 gap-1.5 rounded-full px-3 text-xs lg:hidden"
+                  onClick={goToPlans}
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  Upgrade
+                </Button>
+              ) : null}
               <Button
                 variant="outline"
                 size="icon"

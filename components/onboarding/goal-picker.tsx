@@ -4,7 +4,6 @@ import { useState, type FormEvent } from "react";
 import {
   ArrowRight,
   Check,
-  Compass,
   FileText,
   Globe2,
   Loader2,
@@ -16,19 +15,16 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
- * The first question after registering: what the user came to do. It decides
- * where onboarding goes next — a base resume is only worth building for the
- * goals that run on a scan — and the answer is kept on the account
- * (user_metadata.onboarding_goals) so later screens can lean on it.
+ * The first question after registering: what the user needs help with, one
+ * option per thing the app does. The answer is kept on the account
+ * (user_metadata.onboarding_goals) and decides where the user is sent once
+ * their resume is in: Remote Jobs for someone who only came for the jobs
+ * board, Scan for everyone else.
  */
 
 // Stored on the account, so an id must never be renamed — change the copy.
-export type OnboardingGoal =
-  | "remote_jobs"
-  | "tailor_resume"
-  | "more_interviews"
-  | "interview_prep"
-  | "exploring";
+// "exploring" was a fifth option until 2026-11-25; parseStoredGoals drops it.
+export type OnboardingGoal = "remote_jobs" | "tailor_resume" | "more_interviews" | "interview_prep";
 
 type GoalOption = {
   id: OnboardingGoal;
@@ -62,12 +58,6 @@ export const ONBOARDING_GOALS: GoalOption[] = [
     description: "Get a prep guide for the role, then practise with a mock interview.",
     icon: MessagesSquare,
   },
-  {
-    id: "exploring",
-    title: "Just exploring",
-    description: "Look around first. You can set everything up whenever you're ready.",
-    icon: Compass,
-  },
 ];
 
 const GOAL_IDS = new Set<string>(ONBOARDING_GOALS.map((goal) => goal.id));
@@ -78,23 +68,11 @@ export const parseStoredGoals = (value: unknown): OnboardingGoal[] =>
     ? (value.filter((goal) => typeof goal === "string" && GOAL_IDS.has(goal)) as OnboardingGoal[])
     : [];
 
-// Each of these starts from a scan, and a scan starts from a base resume.
-const RESUME_GOALS: OnboardingGoal[] = ["tailor_resume", "more_interviews", "interview_prep"];
+export type OnboardingDestination = "scan" | "remote-jobs";
 
-export type OnboardingDestination = "base-resume" | "remote-jobs" | "dashboard";
-
-export const destinationForGoals = (goals: OnboardingGoal[]): OnboardingDestination => {
-  if (goals.some((goal) => RESUME_GOALS.includes(goal))) return "base-resume";
-  if (goals.length === 1 && goals[0] === "remote_jobs") return "remote-jobs";
-  return "dashboard";
-};
-
-// Said before the user commits, so the button never leads somewhere unexpected.
-const NEXT_STEP: Record<OnboardingDestination, string> = {
-  "base-resume": "Next: set up the base resume every scan starts from.",
-  "remote-jobs": "Next: browse remote jobs.",
-  dashboard: "Next: straight to your dashboard.",
-};
+/** Where to send the user once onboarding is done: every goal but the jobs board starts from a scan. */
+export const destinationForGoals = (goals: OnboardingGoal[]): OnboardingDestination =>
+  goals.length === 1 && goals[0] === "remote_jobs" ? "remote-jobs" : "scan";
 
 export const GoalPicker = ({
   initialGoals = [],
@@ -108,14 +86,10 @@ export const GoalPicker = ({
 }) => {
   const [selected, setSelected] = useState<OnboardingGoal[]>(initialGoals);
 
-  // "Just exploring" means none of the others, so it and they rule each other out.
-  const toggle = (goal: OnboardingGoal) => {
-    setSelected((current) => {
-      if (current.includes(goal)) return current.filter((id) => id !== goal);
-      if (goal === "exploring") return ["exploring"];
-      return [...current.filter((id) => id !== "exploring"), goal];
-    });
-  };
+  const toggle = (goal: OnboardingGoal) =>
+    setSelected((current) =>
+      current.includes(goal) ? current.filter((id) => id !== goal) : [...current, goal]
+    );
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -139,11 +113,7 @@ export const GoalPicker = ({
                   "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-slate-900/30 has-[:focus-visible]:ring-offset-2",
                   checked
                     ? "border-slate-900 shadow-md ring-1 ring-slate-900"
-                    : "border-slate-200 hover:border-slate-300 hover:shadow",
-                  // The way out of the question rather than an answer to it:
-                  // full width, and set apart from the goals above.
-                  id === "exploring" && "sm:col-span-2",
-                  id === "exploring" && !checked && "border-dashed bg-slate-50/60 shadow-none"
+                    : "border-slate-200 hover:border-slate-300 hover:shadow"
                 )}
               >
                 <input
@@ -188,7 +158,7 @@ export const GoalPicker = ({
 
       <div className="mt-8 flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p aria-live="polite" className="text-center text-sm text-slate-500 sm:text-left">
-          {selected.length ? NEXT_STEP[destinationForGoals(selected)] : "Pick at least one to continue."}
+          {selected.length ? "Next: the field you work in." : "Pick at least one to continue."}
         </p>
         <Button
           type="submit"

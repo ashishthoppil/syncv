@@ -18,7 +18,7 @@ import {
 // so each caption has to survive at ~56px wide without wrapping or truncating.
 export const DASHBOARD_SECTIONS = [
   { id: "scan", label: "Scan Resume", shortLabel: "Scan", icon: ScanLine },
-  { id: "base-resume", label: "Base Resume", shortLabel: "Resume", icon: UserRound },
+  { id: "base-resume", label: "Resumes", shortLabel: "Resumes", icon: UserRound },
   { id: "job-tracker", label: "Job Tracker", shortLabel: "Tracker", icon: BriefcaseBusiness },
   { id: "remote-jobs", label: "Remote Jobs", shortLabel: "Jobs", icon: Globe2 },
   { id: "help-center", label: "Help Center", shortLabel: "Help", icon: LifeBuoy },

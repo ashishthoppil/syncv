@@ -44,6 +44,7 @@ import {
   type ResumeData,
 } from "@/components/resume-templates/render";
 import { authedFetch } from "@/lib/authed-fetch";
+import { DurationPicker } from "@/components/dashboard/duration-picker";
 
 type ExperienceDraft = {
   designation: string;
@@ -781,23 +782,20 @@ export const CreateCvSection = () => {
                                 }
                               />
                             </div>
-                            <div className="space-y-1">
+                            <DurationPicker
+                              className="col-span-2"
+                              value={entry.duration}
+                              onChange={(duration) => updateExperience(index, { duration })}
+                              labelClass={labelClass}
+                              triggerClass={inputClass}
+                            />
+                            <div className="col-span-2 space-y-1">
                               <span className={labelClass}>Location</span>
                               <input
                                 className={inputClass}
                                 value={entry.location}
                                 onChange={(event) =>
                                   updateExperience(index, { location: event.target.value })
-                                }
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <span className={labelClass}>Duration</span>
-                              <input
-                                className={inputClass}
-                                value={entry.duration}
-                                onChange={(event) =>
-                                  updateExperience(index, { duration: event.target.value })
                                 }
                               />
                             </div>
@@ -961,23 +959,20 @@ export const CreateCvSection = () => {
                                 }
                               />
                             </div>
-                            <div className="space-y-1">
+                            <DurationPicker
+                              className="col-span-2"
+                              value={entry.duration}
+                              onChange={(duration) => updateEducation(index, { duration })}
+                              labelClass={labelClass}
+                              triggerClass={inputClass}
+                            />
+                            <div className="col-span-2 space-y-1">
                               <span className={labelClass}>Location</span>
                               <input
                                 className={inputClass}
                                 value={entry.location}
                                 onChange={(event) =>
                                   updateEducation(index, { location: event.target.value })
-                                }
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <span className={labelClass}>Duration</span>
-                              <input
-                                className={inputClass}
-                                value={entry.duration}
-                                onChange={(event) =>
-                                  updateEducation(index, { duration: event.target.value })
                                 }
                               />
                             </div>

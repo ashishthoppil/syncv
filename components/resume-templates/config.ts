@@ -455,6 +455,30 @@ export const getResumeTemplateConfig = (templateId: ResumeTemplateId) =>
 const normalizeColor = (value: string, fallback: string) =>
   /^#[0-9a-f]{6}$/i.test(value || "") ? value : fallback;
 
+/** Whether a template draws any of the rules `showDividers` turns off. */
+export const templateHasDividers = (templateId: ResumeTemplateId) => {
+  const { layout } = getResumeTemplateConfig(templateId);
+  return layout.headerRule || layout.heading !== "bar";
+};
+
+// The side margin as a person sees it: the PDF's fixed 12mm page margin plus
+// the template's own padding (theme.sideMargin, px).
+const PX_PER_MM = 96 / 25.4;
+const PRINT_SIDE_MARGIN_MM = 12;
+export const DEFAULT_SIDE_PADDING = 24;
+export const SIDE_MARGIN_RANGE_MM = { min: 12, max: 31 } as const;
+export const sideMarginMm = (theme: ResumeTemplateTheme) =>
+  Math.round(PRINT_SIDE_MARGIN_MM + (theme.sideMargin ?? DEFAULT_SIDE_PADDING) / PX_PER_MM);
+export const sidePaddingForMm = (mm: number) =>
+  Math.round((mm - PRINT_SIDE_MARGIN_MM) * PX_PER_MM * 10) / 10;
+// Top and bottom are the page margin itself, so they hold on every page.
+export const DEFAULT_VERTICAL_MARGIN_MM = 18;
+export const VERTICAL_MARGIN_RANGE_MM = { min: 10, max: 30 } as const;
+
+/** Whether a template draws icons beside the contact details (`showIcons`). */
+export const templateHasIcons = (templateId: ResumeTemplateId) =>
+  getResumeTemplateConfig(templateId).layout.contact === "icons";
+
 export const resolveResumeTemplateTheme = (
   templateId: ResumeTemplateId,
   overrides: ResumeTemplateThemeOverrides = {}
@@ -471,5 +495,14 @@ export const resolveResumeTemplateTheme = (
     baseFontSize: Math.max(11, Math.min(15, Number(theme.baseFontSize) || template.defaults.baseFontSize)),
     lineHeight: Math.max(1.35, Math.min(1.95, Number(theme.lineHeight) || template.defaults.lineHeight)),
     sectionSpacing: Math.max(10, Math.min(24, Number(theme.sectionSpacing) || template.defaults.sectionSpacing)),
+    sideMargin: Number.isFinite(Number(theme.sideMargin))
+      ? Math.max(0, Math.min(72, Number(theme.sideMargin)))
+      : DEFAULT_SIDE_PADDING,
+    verticalMargin: Number.isFinite(Number(theme.verticalMargin))
+      ? Math.max(
+          VERTICAL_MARGIN_RANGE_MM.min,
+          Math.min(VERTICAL_MARGIN_RANGE_MM.max, Math.round(Number(theme.verticalMargin)))
+        )
+      : DEFAULT_VERTICAL_MARGIN_MM,
   };
 };

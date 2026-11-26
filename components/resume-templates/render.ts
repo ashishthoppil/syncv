@@ -1217,6 +1217,18 @@ const renderSectionHeading = (title: string, ctx: RenderContext) => {
   const line = (lineColor: string) =>
     `<span aria-hidden="true" style="flex:1;height:1px;background:${lineColor};"></span>`;
 
+  // Dividers off: the same heading without its rules. The bar style's accent
+  // bar isn't a divider, so it stays.
+  if (theme.showDividers === false && layout.heading !== "bar") {
+    const style =
+      layout.heading === "caps"
+        ? `font-size:${theme.baseFontSize - 1}px;letter-spacing:.14em;`
+        : layout.heading === "centered"
+          ? "letter-spacing:.18em;text-align:center;"
+          : "";
+    return `<h2 style="${base}${style}">${text}</h2>`;
+  }
+
   switch (layout.heading) {
     case "bar":
       return `<h2 style="${base}border-left:3px solid ${theme.accent};padding:1px 0 1px 9px;">${text}</h2>`;
@@ -1410,9 +1422,10 @@ const renderHeader = (
     layout.photo !== "none" && theme.showPhoto && meta.photoUrl
       ? `<img src="${escapeHtml(meta.photoUrl)}" alt="Profile photo" style="display:block;flex:none;width:92px;height:115px;object-fit:cover;border-radius:6px;border:1px solid ${theme.mutedAccent};" />`
       : "";
-  const frame = layout.headerRule
-    ? `border-bottom:2px solid ${theme.accent};padding-bottom:14px;`
-    : "padding-bottom:4px;";
+  const frame =
+    layout.headerRule && theme.showDividers !== false
+      ? `border-bottom:2px solid ${theme.accent};padding-bottom:14px;`
+      : "padding-bottom:4px;";
 
   if (layout.header === "europass") {
     // Europass leads with the personal information, then the contact lines.
@@ -1681,14 +1694,20 @@ const renderResumeDocument = (
   const ctx: RenderContext = {
     theme,
     layout: config.layout,
-    useContactIcons: options.useContactIcons,
+    useContactIcons: options.useContactIcons && theme.showIcons !== false,
   };
   const body = config.layout.sections.map((key) => renderSection(key, structured, ctx)).join("");
-  // The PDF route prints A4 by default; a later @page rule wins, so US
-  // templates carry their own Letter page size inside the document.
-  const pageCss = config.layout.page === "letter" ? "<style>@page { size: letter; }</style>" : "";
+  // The PDF route prints A4 with 18mm × 12mm margins; a later @page rule wins,
+  // so US templates carry their own Letter size inside the document, and a
+  // resume with other top and bottom margins carries those.
+  const verticalMargin = theme.verticalMargin ?? 18;
+  const pageRules = [
+    config.layout.page === "letter" ? "size: letter;" : "",
+    verticalMargin !== 18 ? `margin: ${verticalMargin}mm 12mm;` : "",
+  ].filter(Boolean);
+  const pageCss = pageRules.length ? `<style>@page { ${pageRules.join(" ")} }</style>` : "";
 
-  return `<div style="font-family:${theme.fontFamily};background:#fff;color:${theme.bodyColor};padding:24px;">${pageCss}${renderHeader(
+  return `<div style="font-family:${theme.fontFamily};background:#fff;color:${theme.bodyColor};padding:24px ${theme.sideMargin ?? 24}px;">${pageCss}${renderHeader(
     structured,
     ctx,
     options

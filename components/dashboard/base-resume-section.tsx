@@ -1,12 +1,15 @@
 "use client";
 
-import { useMemo, useState, useEffect, useCallback } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "react-toastify";
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Download,
   Eye,
+  FilePen,
   FileText,
   Loader2,
   Minus,
@@ -26,8 +29,14 @@ import {
   RESUME_FONT_OPTIONS,
   getResumeTemplateConfig,
   resolveResumeTemplateTheme,
+  templateHasDividers,
+  templateHasIcons,
+  SIDE_MARGIN_RANGE_MM,
+  sideMarginMm,
+  sidePaddingForMm,
+  VERTICAL_MARGIN_RANGE_MM,
 } from "@/components/resume-templates/config";
-import { ResumeTemplatePicker } from "@/components/dashboard/template-picker";
+import { ResumeTemplateRail } from "@/components/dashboard/template-picker";
 import type {
   ResumeTemplateId,
   ResumeTemplateThemeOverrides,
@@ -49,6 +58,7 @@ import {
   draftToResumeData,
   emptyBaseResumeDraft,
   extractedToDraft,
+  stepHasContent,
   useBaseResumeAssist,
   useResumePhotoField,
   type BaseResumeDraft,
@@ -66,6 +76,13 @@ import {
   type BaseResumeRecord,
 } from "@/lib/base-resume";
 import { authedFetch } from "@/lib/authed-fetch";
+import { downloadBlob } from "@/lib/download-blob";
+import {
+  SplitDownloadButton,
+  type DocFormat,
+} from "@/components/dashboard/download-format-menu";
+import { ResumeReadyScreen } from "@/components/dashboard/resume-ready-screen";
+import { PagedResumePreview } from "@/components/dashboard/paged-resume-preview";
 
 type SectionUser = {
   id?: string;
@@ -114,9 +131,168 @@ const downloadPdfFromHtml = async (html: string, fileBase: string) => {
   URL.revokeObjectURL(objectUrl);
 };
 
+/** A resume as a PDF (through the server) or a Word file (built in the browser). */
+const downloadResume = async (
+  rec: {
+    name: string;
+    draft: BaseResumeDraft;
+    template: ResumeTemplateId;
+    overrides?: ResumeTemplateThemeOverrides;
+  },
+  format: DocFormat,
+  photoUrl?: string
+) => {
+  const fileBase = rec.draft.candidateName || rec.name;
+  if (format === "pdf") {
+    await downloadPdfFromHtml(buildPreviewHtml({ ...rec, photoUrl }), fileBase);
+    return;
+  }
+  // Loaded on first use: the Word writer is only needed by people who ask for it.
+  const { renderResumeDocx } = await import("@/components/resume-templates/docx");
+  const blob = await renderResumeDocx({
+    data: draftToResumeData(rec.draft),
+    templateId: rec.template,
+    candidateName: rec.draft.candidateName.trim() || "Your Name",
+    designation: rec.draft.designation,
+    photoUrl,
+    overrides: rec.overrides,
+  });
+  downloadBlob(blob, `${toSlugPart(fileBase || "base")}-resume.docx`);
+};
+
 // ---------------------------------------------------------------------------
 // Editor — the full single-resume editing surface (content + design + preview).
 // ---------------------------------------------------------------------------
+
+// One tab per section, so each is a short form rather than one long scroll.
+// `required` marks the sections a resume can't do without; an empty one gets a
+// dot on its tab.
+const EDITOR_TABS = [
+  { key: "personal", label: "Personal details", required: stepHasContent.personal },
+  { key: "skills", label: "Skills", required: stepHasContent.skills },
+  { key: "summary", label: "Summary", required: stepHasContent.summary },
+  { key: "experience", label: "Experience" },
+  { key: "projects", label: "Projects" },
+  { key: "education", label: "Education", required: stepHasContent.education },
+  { key: "certifications", label: "Certifications" },
+  { key: "languages", label: "Languages" },
+  { key: "additional", label: "Extra sections" },
+  { key: "style", label: "Style" },
+] as const;
+type EditorTab = (typeof EDITOR_TABS)[number]["key"];
+
+// Underlined tabs on one line. When they don't all fit, the strip scrolls and
+// an arrow with a fade appears on whichever side has more.
+const SectionTabs = ({
+  active,
+  onChange,
+  draft,
+}: {
+  active: EditorTab;
+  onChange: (tab: EditorTab) => void;
+  draft: BaseResumeDraft;
+}) => {
+  const stripRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    setMore({
+      left: strip.scrollLeft > 2,
+      right: strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2,
+    });
+  }, []);
+  useEffect(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [measure]);
+  // The chosen tab scrolls fully into view, clear of the arrow and fade that
+  // sit over each edge.
+  useEffect(() => {
+    const strip = stripRef.current;
+    const tab = strip?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!strip || !tab) return;
+    const clearance = 44;
+    const left = tab.offsetLeft - clearance;
+    const right = tab.offsetLeft + tab.offsetWidth + clearance - strip.clientWidth;
+    if (left < strip.scrollLeft) strip.scrollTo({ left, behavior: "smooth" });
+    else if (right > strip.scrollLeft) strip.scrollTo({ left: right, behavior: "smooth" });
+  }, [active]);
+  const nudge = (direction: -1 | 1) =>
+    stripRef.current?.scrollBy({ left: direction * 220, behavior: "smooth" });
+  const arrow =
+    "absolute inset-y-0 z-10 flex w-10 items-center text-slate-500 transition-colors hover:text-slate-900";
+
+  return (
+    <div className="relative shrink-0 border-b border-slate-200 bg-white">
+      {more.left ? (
+        <button
+          type="button"
+          aria-label="Show earlier sections"
+          className={cn(arrow, "left-0 justify-start bg-gradient-to-r from-white from-60% to-transparent pl-2")}
+          onClick={() => nudge(-1)}
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+      ) : null}
+      <div
+        ref={stripRef}
+        role="tablist"
+        aria-label="Resume sections"
+        onScroll={measure}
+        className="no-scrollbar relative flex overflow-x-auto px-2"
+      >
+        {EDITOR_TABS.map((tab) => {
+          const selected = active === tab.key;
+          const empty = "required" in tab && !tab.required(draft);
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => onChange(tab.key)}
+              className={cn(
+                "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 py-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/20",
+                selected ? "font-semibold text-slate-900" : "font-medium text-slate-500 hover:text-slate-800"
+              )}
+            >
+              {tab.key === "style" ? <Palette className="h-3.5 w-3.5" /> : null}
+              {tab.label}
+              {empty ? (
+                <>
+                  <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                  <span className="sr-only">(required, not filled in)</span>
+                </>
+              ) : null}
+              <span
+                aria-hidden
+                className={cn(
+                  "absolute inset-x-2 -bottom-px h-0.5 transition-colors",
+                  selected ? "bg-slate-900" : "bg-transparent"
+                )}
+              />
+            </button>
+          );
+        })}
+      </div>
+      {more.right ? (
+        <button
+          type="button"
+          aria-label="Show more sections"
+          className={cn(arrow, "right-0 justify-end bg-gradient-to-l from-white from-60% to-transparent pr-2")}
+          onClick={() => nudge(1)}
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      ) : null}
+    </div>
+  );
+};
 
 const BaseResumeEditor = ({
   user,
@@ -140,7 +316,7 @@ const BaseResumeEditor = ({
   const [templateOverrides, setTemplateOverrides] = useState<
     Record<string, ResumeTemplateThemeOverrides>
   >(initial.overrides ? { [initial.template]: initial.overrides } : {});
-  const [editorTab, setEditorTab] = useState<"content" | "design">("content");
+  const [editorTab, setEditorTab] = useState<EditorTab>("personal");
   const [previewZoom, setPreviewZoom] = useState(1);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -217,7 +393,7 @@ const BaseResumeEditor = ({
       !draft.experienceYears.trim() ||
       !Number.isFinite(Number(draft.experienceYears))
     ) {
-      setEditorTab("content");
+      setEditorTab("personal");
       toast.error("Please enter your total years of experience (a number).");
       return;
     }
@@ -234,24 +410,28 @@ const BaseResumeEditor = ({
         : await createBaseResume(user, input);
       setRecordId(record.id);
       if (!name.trim()) setName(record.name);
-      toast.success("Base resume saved.");
+      toast.success("Resume saved.");
       onSaved();
     } catch (error: unknown) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to save base resume."
+        error instanceof Error ? error.message : "Failed to save your resume."
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const downloadPdf = async () => {
+  const download = async (format: DocFormat) => {
     setDownloading(true);
     try {
-      await downloadPdfFromHtml(previewHtml, draft.candidateName || name);
+      await downloadResume(
+        { name, draft, template: selectedTemplate, overrides },
+        format,
+        photo.url || undefined
+      );
     } catch (error) {
       console.error(error);
-      toast.error("Unable to download PDF right now.");
+      toast.error(`Unable to download the ${format === "pdf" ? "PDF" : "Word file"} right now.`);
     } finally {
       setDownloading(false);
     }
@@ -267,7 +447,7 @@ const BaseResumeEditor = ({
             className="gap-1 rounded-md"
             onClick={onBack}
           >
-            <ArrowLeft className="h-4 w-4" /> Base resumes
+            <ArrowLeft className="h-4 w-4" /> Resumes
           </Button>
           <input
             className="w-56 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
@@ -300,19 +480,13 @@ const BaseResumeEditor = ({
           <Button variant="outline" className="rounded-md" onClick={() => setPreviewOpen(true)}>
             <Eye className="mr-2 h-4 w-4" /> Preview
           </Button>
-          <Button
+          {/* One click is the PDF; the chevron offers Word. */}
+          <SplitDownloadButton
+            label="Download"
             variant="outline"
-            className="rounded-md"
-            onClick={downloadPdf}
-            disabled={downloading}
-          >
-            {downloading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="mr-2 h-4 w-4" />
-            )}
-            Download
-          </Button>
+            busy={downloading}
+            onDownload={download}
+          />
           <Button className="rounded-md" onClick={persist} disabled={saving}>
             {saving ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -327,81 +501,64 @@ const BaseResumeEditor = ({
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Left: editor */}
         <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-          <div className="flex shrink-0 gap-1 bg-white px-4 pt-3">
-            <button
-              type="button"
-              onClick={() => setEditorTab("content")}
-              className={cn(
-                "inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition",
-                editorTab === "content"
-                  ? "border-slate-900 font-medium text-slate-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              )}
-            >
-              <FileText className="h-4 w-4" /> Content
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditorTab("design")}
-              className={cn(
-                "inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition",
-                editorTab === "design"
-                  ? "border-slate-900 font-medium text-slate-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              )}
-            >
-              <Palette className="h-4 w-4" /> Design
-            </button>
-          </div>
+          <SectionTabs active={editorTab} onChange={setEditorTab} draft={draft} />
 
-          <div className="max-h-[72vh] flex-1 space-y-4 overflow-auto border-t border-slate-200 p-4">
-            {editorTab === "content" ? (
-              <>
-                <PersonalDetailsCard draft={draft} update={update} photo={photo} />
-                <SkillsCard
-                  value={draft.skillCategories}
-                  onChange={(next) => update({ skillCategories: next })}
-                />
-                <SummaryCard draft={draft} update={update} assist={assist} />
-                <ExperienceCard
-                  value={draft.experiences}
-                  onChange={(next) => update({ experiences: next })}
-                  assist={assist}
-                />
-                <ProjectsCard
-                  value={draft.projects}
-                  onChange={(next) => update({ projects: next })}
-                  assist={assist}
-                />
-                <EducationCard
-                  value={draft.educations}
-                  onChange={(next) => update({ educations: next })}
-                />
-                <CertificationsCard
-                  value={draft.certifications}
-                  onChange={(next) => update({ certifications: next })}
-                />
-                <LanguagesCard
-                  value={draft.languages}
-                  onChange={(next) => update({ languages: next })}
-                />
-                <AdditionalSectionsCard
-                  value={draft.additionalSections}
-                  onChange={(next) => update({ additionalSections: next })}
-                />
-              </>
-            ) : (
-              <div className="space-y-4">
-                <div>
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    Template
-                  </p>
-                  <ResumeTemplatePicker
-                    selected={selectedTemplate}
-                    onSelect={setSelectedTemplate}
-                  />
-                </div>
-
+          <div className="max-h-[72vh] flex-1 space-y-4 overflow-auto p-4">
+            {editorTab === "personal" ? (
+              <PersonalDetailsCard draft={draft} update={update} photo={photo} />
+            ) : null}
+            {editorTab === "skills" ? (
+              <SkillsCard
+                value={draft.skillCategories}
+                onChange={(next) => update({ skillCategories: next })}
+              />
+            ) : null}
+            {editorTab === "summary" ? (
+              <SummaryCard draft={draft} update={update} assist={assist} />
+            ) : null}
+            {editorTab === "experience" ? (
+              <ExperienceCard
+                value={draft.experiences}
+                onChange={(next) => update({ experiences: next })}
+                assist={assist}
+              />
+            ) : null}
+            {editorTab === "projects" ? (
+              <ProjectsCard
+                value={draft.projects}
+                onChange={(next) => update({ projects: next })}
+                assist={assist}
+              />
+            ) : null}
+            {editorTab === "education" ? (
+              <EducationCard
+                value={draft.educations}
+                onChange={(next) => update({ educations: next })}
+              />
+            ) : null}
+            {editorTab === "certifications" ? (
+              <CertificationsCard
+                value={draft.certifications}
+                onChange={(next) => update({ certifications: next })}
+              />
+            ) : null}
+            {editorTab === "languages" ? (
+              <LanguagesCard
+                value={draft.languages}
+                onChange={(next) => update({ languages: next })}
+              />
+            ) : null}
+            {editorTab === "additional" ? (
+              <AdditionalSectionsCard
+                value={draft.additionalSections}
+                onChange={(next) => update({ additionalSections: next })}
+              />
+            ) : null}
+            {editorTab === "style" ? (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-500">
+                  Templates are beside the preview. These settings tune the one you&apos;ve picked.
+                </p>
                 <div className="rounded-lg border border-slate-200 bg-white p-3">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -490,6 +647,34 @@ const BaseResumeEditor = ({
                       />
                     </label>
                     <label className="text-xs text-slate-600">
+                      Side margins ({sideMarginMm(theme)} mm)
+                      <input
+                        type="range"
+                        min={SIDE_MARGIN_RANGE_MM.min}
+                        max={SIDE_MARGIN_RANGE_MM.max}
+                        step={1}
+                        className="mt-2 w-full"
+                        value={sideMarginMm(theme)}
+                        onChange={(event) =>
+                          updateOverrides({ sideMargin: sidePaddingForMm(Number(event.target.value)) })
+                        }
+                      />
+                    </label>
+                    <label className="text-xs text-slate-600">
+                      Top &amp; bottom margins ({theme.verticalMargin} mm)
+                      <input
+                        type="range"
+                        min={VERTICAL_MARGIN_RANGE_MM.min}
+                        max={VERTICAL_MARGIN_RANGE_MM.max}
+                        step={1}
+                        className="mt-2 w-full"
+                        value={theme.verticalMargin}
+                        onChange={(event) =>
+                          updateOverrides({ verticalMargin: Number(event.target.value) })
+                        }
+                      />
+                    </label>
+                    <label className="text-xs text-slate-600">
                       Section spacing ({theme.sectionSpacing}px)
                       <input
                         type="range"
@@ -503,7 +688,41 @@ const BaseResumeEditor = ({
                         }
                       />
                     </label>
-                    {getResumeTemplateConfig(selectedTemplate).layout.photo !== "none" ? (
+                    {templateHasDividers(selectedTemplate) ? (
+                    <label className="flex items-start gap-2 text-xs text-slate-600 sm:col-span-2">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                        checked={theme.showDividers !== false}
+                        onChange={(event) =>
+                          updateOverrides({ showDividers: event.target.checked })
+                        }
+                      />
+                      <span>
+                        Show dividers
+                        <span className="block text-[11px] text-slate-400">
+                          The lines under your name and section headings.
+                        </span>
+                      </span>
+                    </label>
+                  ) : null}
+                  {templateHasIcons(selectedTemplate) ? (
+                    <label className="flex items-start gap-2 text-xs text-slate-600 sm:col-span-2">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                        checked={theme.showIcons !== false}
+                        onChange={(event) => updateOverrides({ showIcons: event.target.checked })}
+                      />
+                      <span>
+                        Show icons
+                        <span className="block text-[11px] text-slate-400">
+                          The small icons beside your email, phone, location and links.
+                        </span>
+                      </span>
+                    </label>
+                  ) : null}
+                  {getResumeTemplateConfig(selectedTemplate).layout.photo !== "none" ? (
                       <label className="flex items-start gap-2 text-xs text-slate-600 sm:col-span-2">
                         <input
                           type="checkbox"
@@ -517,7 +736,7 @@ const BaseResumeEditor = ({
                           Show photo
                           {!photo.hasPhoto ? (
                             <span className="block text-[11px] text-slate-400">
-                              Add one under Personal details on the Content tab.
+                              Add one on the Personal details tab.
                             </span>
                           ) : null}
                         </span>
@@ -526,7 +745,7 @@ const BaseResumeEditor = ({
                   </div>
                 </div>
               </div>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -562,12 +781,26 @@ const BaseResumeEditor = ({
               </button>
             </div>
           </div>
-          <div className="max-h-[78vh] flex-1 overflow-auto px-5 pb-6">
-            <div
-              className="mx-auto w-full max-w-[820px] overflow-hidden rounded-md bg-white shadow-md ring-1 ring-slate-200"
-              style={{ zoom: previewZoom }}
-            >
-              <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
+          {/* The templates run down the right edge of the page on wide screens
+              and across the top of it on narrow ones. */}
+          <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:gap-0">
+            <div className="max-h-[78vh] min-w-0 flex-1 overflow-auto px-5 pb-6 max-lg:order-2">
+              <PagedResumePreview
+                html={previewHtml}
+                page={getResumeTemplateConfig(selectedTemplate).layout.page}
+                marginY={theme.verticalMargin}
+                zoom={previewZoom}
+              />
+            </div>
+            <div className="px-4 lg:w-[116px] lg:shrink-0 lg:pl-1 lg:pr-5">
+              <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Template
+              </p>
+              <ResumeTemplateRail
+                selected={selectedTemplate}
+                onSelect={setSelectedTemplate}
+                className="max-lg:-mx-4 max-lg:px-4 lg:max-h-[calc(78vh-2rem)] lg:px-1 lg:pb-6 lg:pt-0.5"
+              />
             </div>
           </div>
         </div>
@@ -590,9 +823,10 @@ const BaseResumeEditor = ({
             >
               <X className="h-4 w-4" />
             </button>
-            <div
-              className="overflow-hidden rounded-md bg-white shadow-2xl"
-              dangerouslySetInnerHTML={{ __html: previewHtml }}
+            <PagedResumePreview
+              html={previewHtml}
+              page={getResumeTemplateConfig(selectedTemplate).layout.page}
+              marginY={theme.verticalMargin}
             />
           </div>
         </div>
@@ -613,9 +847,27 @@ const formatDate = (iso: string) => {
     : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 };
 
-export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
+export const BaseResumeSection = ({
+  user,
+  openResumeId = null,
+  welcome = false,
+  onDeepLinkHandled,
+  onNavigate,
+}: {
+  user: SectionUser;
+  /** Opens this resume in the editor once the list has loaded. */
+  openResumeId?: string | null;
+  /** With openResumeId: show the full-screen "your resume is ready" preview instead of the editor. */
+  welcome?: boolean;
+  /** Called once openResumeId has been acted on, so the link can be cleared. */
+  onDeepLinkHandled?: () => void;
+  onNavigate?: (section: string) => void;
+}) => {
   const [records, setRecords] = useState<BaseResumeRecord[] | null>(null);
   const [editor, setEditor] = useState<EditorInitial | null>(null);
+  // The resume the "your resume is ready" screen is showing, and its photo.
+  const [welcomeRecord, setWelcomeRecord] = useState<BaseResumeRecord | null>(null);
+  const [welcomePhotoUrl, setWelcomePhotoUrl] = useState<string | undefined>(undefined);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -643,7 +895,7 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
       setRecords(await listBaseResumes(user.id));
     } catch (error) {
       console.error("Failed to load base resumes:", error);
-      toast.error("Could not load your base resumes.");
+      toast.error("Could not load your resumes.");
       setRecords([]);
     }
   }, [user?.id]);
@@ -698,9 +950,51 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
       overrides: rec.overrides,
     });
 
+  // A link straight to one resume. Onboarding sends people here the moment
+  // their first one is saved, with `welcome`, to see it before anything else.
+  const handledLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openResumeId || !records || handledLinkRef.current === openResumeId) return;
+    handledLinkRef.current = openResumeId;
+    const rec = records.find((record) => record.id === openResumeId);
+    if (rec && welcome) {
+      setWelcomeRecord(rec);
+    } else if (rec) {
+      setEditor({
+        id: rec.id,
+        name: rec.name,
+        draft: rec.draft,
+        template: rec.template,
+        overrides: rec.overrides,
+      });
+    }
+    onDeepLinkHandled?.();
+  }, [openResumeId, records, welcome, onDeepLinkHandled]);
+
+  // A photo added in the step-by-step builder belongs on the preview too.
+  const welcomePhoto = welcomeRecord?.draft.photo;
+  useEffect(() => {
+    let current = true;
+    if (!welcomePhoto) {
+      setWelcomePhotoUrl(undefined);
+      return;
+    }
+    resolveResumePhotoUrl(welcomePhoto)
+      .then((url) => current && setWelcomePhotoUrl(url || undefined))
+      .catch(() => current && setWelcomePhotoUrl(undefined));
+    return () => {
+      current = false;
+    };
+  }, [welcomePhoto]);
+
+  const welcomeHtml = useMemo(
+    () => (welcomeRecord ? buildPreviewHtml({ ...welcomeRecord, photoUrl: welcomePhotoUrl }) : ""),
+    [welcomeRecord, welcomePhotoUrl]
+  );
+
   const handleDuplicate = async (rec: BaseResumeRecord) => {
     if (atLimit) {
-      toast.info(`You can have at most ${MAX_BASE_RESUMES} base resumes.`);
+      toast.info(`You can have at most ${MAX_BASE_RESUMES} resumes.`);
       return;
     }
     setBusyId(rec.id);
@@ -740,16 +1034,16 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
     try {
       await deleteBaseResume(user.id, rec.id);
       await reload();
-      toast.success("Base resume deleted.");
+      toast.success("Resume deleted.");
     } catch (error) {
       console.error(error);
-      toast.error("Could not delete base resume.");
+      toast.error("Could not delete that resume.");
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleDownload = async (rec: BaseResumeRecord) => {
+  const handleDownload = async (rec: BaseResumeRecord, format: DocFormat) => {
     setBusyId(rec.id);
     setMenuId(null);
     try {
@@ -758,13 +1052,10 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
       const photoPath =
         rec.draft.photo ?? (user?.id ? await loadLegacyProfilePhotoPath(user.id) : "");
       const photoUrl = await resolveResumePhotoUrl(photoPath);
-      await downloadPdfFromHtml(
-        buildPreviewHtml({ ...rec, photoUrl }),
-        rec.draft.candidateName || rec.name
-      );
+      await downloadResume(rec, format, photoUrl || undefined);
     } catch (error) {
       console.error(error);
-      toast.error("Unable to download PDF right now.");
+      toast.error(`Unable to download the ${format === "pdf" ? "PDF" : "Word file"} right now.`);
     } finally {
       setBusyId(null);
     }
@@ -792,7 +1083,7 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
             <UserCircle2Icon className="h-5 w-5" />
           </span>
           <div>
-            <h1 className="text-xl font-semibold text-slate-900">Base Resumes</h1>
+            <h1 className="text-xl font-semibold text-slate-900">Resumes</h1>
             <p className="text-sm text-slate-500">
               Keep up to {MAX_BASE_RESUMES} master resumes. Scans are tailored from the one
               you pick. Your default is used unless you choose another.
@@ -815,7 +1106,7 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
             ) : (
               <Plus className="mr-2 h-4 w-4" />
             )}
-            Add base resume
+            Add resume
           </Button>
           {addMenuOpen && !atLimit ? (
             <>
@@ -862,7 +1153,7 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
 
       {atLimit ? (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
-          You&apos;ve reached the limit of {MAX_BASE_RESUMES} base resumes. Delete one to add
+          You&apos;ve reached the limit of {MAX_BASE_RESUMES} resumes. Delete one to add
           another.
         </p>
       ) : null}
@@ -873,12 +1164,12 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
         </div>
       ) : records.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-10 text-center">
-          <p className="text-sm font-medium text-slate-700">No base resumes yet</p>
+          <p className="text-sm font-medium text-slate-700">No resumes yet</p>
           <p className="mt-1 text-sm text-slate-500">
             Add your first one — upload a file or build it from scratch.
           </p>
           <Button className="mt-4 rounded-md" onClick={startManual}>
-            <Plus className="mr-2 h-4 w-4" /> Create base resume
+            <Plus className="mr-2 h-4 w-4" /> Create a resume
           </Button>
         </div>
       ) : (
@@ -979,9 +1270,16 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
                                 <button
                                   type="button"
                                   className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
-                                  onClick={() => handleDownload(rec)}
+                                  onClick={() => handleDownload(rec, "pdf")}
                                 >
-                                  <Download className="h-4 w-4 text-slate-500" /> Download
+                                  <Download className="h-4 w-4 text-slate-500" /> Download PDF
+                                </button>
+                                <button
+                                  type="button"
+                                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
+                                  onClick={() => handleDownload(rec, "docx")}
+                                >
+                                  <FilePen className="h-4 w-4 text-slate-500" /> Download Word
                                 </button>
                                 <button
                                   type="button"
@@ -1003,6 +1301,39 @@ export const BaseResumeSection = ({ user }: { user: SectionUser }) => {
           </div>
         </div>
       )}
+
+      {welcomeRecord ? (
+        <ResumeReadyScreen
+          user={user}
+          record={welcomeRecord}
+          html={welcomeHtml}
+          onLooksGood={() => {
+            setWelcomeRecord(null);
+            onNavigate?.("scan");
+          }}
+          onSaved={(saved) => {
+            setWelcomeRecord(saved);
+            reload();
+          }}
+          // Shown at once; saved in the background. A template's colour and font
+          // tweaks belong to that template, so a new one starts from its own.
+          onTemplateChange={(template) => {
+            const next = { ...welcomeRecord, template, overrides: undefined };
+            setWelcomeRecord(next);
+            updateBaseResume(user, next.id, {
+              name: next.name,
+              draft: next.draft,
+              template,
+            })
+              .then(reload)
+              .catch((error) => {
+                console.error(error);
+                toast.error("Couldn't save that template. Try again.");
+              });
+          }}
+          onClose={() => setWelcomeRecord(null)}
+        />
+      ) : null}
     </section>
   );
 };

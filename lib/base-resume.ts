@@ -10,7 +10,7 @@ import type {
 } from "@/components/resume-templates/types";
 
 export const MAX_BASE_RESUMES = 5;
-export const DEFAULT_BASE_RESUME_NAME = "Default Base CV";
+export const DEFAULT_BASE_RESUME_NAME = "My resume";
 
 // The JSON blob persisted in base_resumes.resume — the editable draft plus the
 // presentation choices, so the editor and previews round-trip.
@@ -177,7 +177,7 @@ export const createBaseResume = async (
 
   const existing = await listBaseResumes(user.id);
   if (existing.length >= MAX_BASE_RESUMES) {
-    throw new Error(`You can have at most ${MAX_BASE_RESUMES} base resumes.`);
+    throw new Error(`You can have at most ${MAX_BASE_RESUMES} resumes.`);
   }
   // The very first resume is always the default.
   const isDefault = input.isDefault ?? existing.length === 0;

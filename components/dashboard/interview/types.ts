@@ -97,7 +97,20 @@ export type MockEvaluation = {
   }[];
 };
 
-export type MockScript = { lines: string[]; questions: string[]; outro: string };
+/**
+ * One piece of something the interviewer says: its voice key, its words, and,
+ * for a phrase every interview shares, the static recording to play instead.
+ */
+export type VoicePart = { key: string; text: string; clip: string | null };
+
+export type MockScript = {
+  lines: string[];
+  questions: string[];
+  outro: string;
+  /** Each line cut into parts, the last of which is its question. Null on interviews started before lines had parts. */
+  lineParts: VoicePart[][] | null;
+  outroParts: VoicePart[] | null;
+};
 
 export type MockSession = {
   id: string;

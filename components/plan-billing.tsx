@@ -13,8 +13,10 @@ import {
 import { cn } from "@/lib/utils";
 import { ChevronDown } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -297,6 +299,8 @@ export function ExpandableList<T>({
         <>
           <div
             id={restId}
+            // usePlanCardHeights subtracts this to get the card's closed height.
+            data-expandable-rest=""
             inert={!expanded}
             className={cn(
               "grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none",
@@ -330,4 +334,73 @@ export function ExpandableList<T>({
       )}
     </div>
   );
+}
+
+/**
+ * Plan cards that sit side by side are all as tall as the tallest one with its
+ * feature list closed, and opening one card's list grows that card alone.
+ *
+ * Grid stretching can't do the second part: it sizes the row to the open card,
+ * so every card in the row grows with it. Instead the cards sit at the top of
+ * their row with a measured min-height: each card's height less the part of
+ * its list that is open, the tallest of those in the row. Stacked cards (one
+ * per row) keep their own height. Put the returned ref on the grid; until it
+ * runs (the server-rendered page) the grid's stretching gives the same look.
+ */
+export function usePlanCardHeights<T extends HTMLElement = HTMLDivElement>() {
+  const gridRef = useRef<T>(null);
+
+  const equalize = useCallback(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const cards = Array.from(grid.children) as HTMLElement[];
+    grid.style.alignItems = "start";
+    cards.forEach((card) => {
+      card.style.minHeight = "";
+    });
+    // Cards side by side share a top; stacked ones don't.
+    const rows = new Map<number, { cards: HTMLElement[]; height: number }>();
+    cards.forEach((card) => {
+      const open = card.querySelector<HTMLElement>("[data-expandable-rest]");
+      const closedHeight = card.offsetHeight - (open?.offsetHeight ?? 0);
+      const top = Math.round(card.offsetTop);
+      const row = rows.get(top) ?? { cards: [], height: 0 };
+      row.cards.push(card);
+      row.height = Math.max(row.height, closedHeight);
+      rows.set(top, row);
+    });
+    rows.forEach((row) => {
+      if (row.cards.length < 2) return;
+      row.cards.forEach((card) => {
+        card.style.minHeight = `${row.height}px`;
+      });
+    });
+  }, []);
+
+  // After every render: a price, a period, a region or a button label can
+  // change how tall a card is.
+  useLayoutEffect(() => {
+    equalize();
+  });
+
+  // Width changes rewrap the text, and the web font can land after the first
+  // measure. Deferred a frame so it never resizes inside the observer's call.
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(equalize);
+    };
+    const observer = new ResizeObserver(schedule);
+    observer.observe(grid);
+    document.fonts?.ready.then(schedule).catch(() => {});
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [equalize]);
+
+  return gridRef;
 }

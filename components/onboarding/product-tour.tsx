@@ -92,7 +92,7 @@ const TOUR_STEPS: TourStep[] = [
     awaits: "section:scan",
     advance: "next",
     title: "Set up your scan",
-    body: "Your base resume is saved — this is where you put it to work. Paste the job description, then fill in the company and the role you're applying for. Pick which base resume to scan against — if you only have one, it's already selected. Once everything is filled in, click Analyze resume.",
+    body: "Your resume is saved — this is where you put it to work. Paste the job description, then fill in the company and the role you're applying for. Pick which resume to scan against — if you only have one, it's already selected. Once everything is filled in, click Analyze resume.",
   },
   {
     id: "scan-summary",
@@ -158,17 +158,17 @@ const TOUR_STEPS: TourStep[] = [
     // Hidden once someone is out of scans, at which point there is nothing to
     // point at and no section to walk them into.
     optional: true,
-    actionHint: "Click Base Resume to continue",
+    actionHint: "Click Resumes to continue",
     title: "Where that resume came from",
-    body: "Every tailored CV starts from a base resume. Open Base Resume to see yours — the Manage link next to the resume picker on the scan form gets you here too.",
+    body: "Every tailored CV starts from one of your resumes. Open Resumes to see yours — the Manage link next to the resume picker on the scan form gets you here too.",
   },
   {
     id: "base-resume",
     target: '[data-tour="first-base-resume"]',
     awaits: "section:base-resume",
     advance: "next",
-    title: "This is your base resume",
-    body: "This is the base resume you created. You can manage multiple resumes here to scan against different job descriptions — e.g. Full Stack Developer Resume, Frontend Developer Resume.",
+    title: "This is your resume",
+    body: "This is the resume you added. You can keep several here to scan against different kinds of jobs — e.g. Full Stack Developer Resume, Frontend Developer Resume.",
   },
   // Closes the loop: the tour opened by asking for a job description, and this
   // is where the next one comes from without leaving the app.

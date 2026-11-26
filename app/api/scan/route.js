@@ -8,10 +8,23 @@ import {
   countModelCalls,
   HOURLY_MODEL_CALL_LIMITS,
   LARGE_MODEL,
-  SMALL_MODEL,
   TOO_MANY_MODEL_CALLS_MESSAGE,
 } from "@/lib/server/openai";
 import { getSupabaseAdminClient } from "@/lib/server/subscriptions";
+import {
+  extractCandidateEmail,
+  extractCandidateName,
+  extractContactLines,
+  extractContactLocation,
+  extractExternalLinks,
+} from "@/lib/server/resume-contact";
+import {
+  estimateTotalExperienceYears,
+  extractExperienceSectionText,
+  MONTH_TOKEN_PATTERN,
+  PRESENT_TOKEN_PATTERN,
+  RANGE_SEPARATOR_PATTERN,
+} from "@/lib/server/resume-dates";
 
 const extractor = new WordExtractor();
 const SUPPORTED_FORMATS = ["pdf", "doc", "docx"];
@@ -187,63 +200,171 @@ const sanitizeProfile = (profile = {}) => {
   };
 };
 
-const extractProfileWithAI = async (resumeText = "", userId) => {
-  const prompt = [
-    "Extract structured profile data from this resume.",
-    "",
-    "Rules:",
-    "1) Use only facts explicitly present in the resume. Never invent values.",
-    "2) Return empty strings for absent or uncertain fields.",
-    '3) Professional headline must be exactly "Designation @ Organization". Use the current role when a role has Present/Current/Ongoing/Now/To Date. If no current role exists, use the latest dated role.',
-    "4) currentDesignation and currentOrganization should be the same role used to build headline.",
-    "5) Portfolio must be the exact portfolio/personal website/work-sample link from the resume. It may be a personal domain containing part of the candidate name.",
-    "6) Do not put LinkedIn, GitHub, Behance, Medium, Calendly, meeting, cloud document, or resume-file links in portfolio.",
-    "7) City and country must be the candidate location from contact/address/location text, not an employer or education location.",
-    "8) experienceYears must be total professional experience as a whole-number string. Prefer explicit total-years text; otherwise calculate from dated work history. Leave empty if unknown.",
-    "9) Preserve exact URL strings, adding https:// only when the resume omits a protocol.",
-    "",
-    "Return compact JSON only with this schema:",
-    JSON.stringify({
-      fullName: "string",
-      email: "string",
-      phone: "string",
-      currentDesignation: "string",
-      currentOrganization: "string",
-      headline: "Designation @ Organization",
-      behance: "string",
-      github: "string",
-      linkedin: "string",
-      portfolio: "string",
-      otherLink: "string",
-      city: "string",
-      country: "string",
-      experienceYears: "string",
-    }),
-    "",
-    "Resume text:",
-    resumeText.slice(0, 12000),
-  ].join("\n");
+// A role title in a work-history line, for the profile's headline.
+const ROLE_TITLE_RE =
+  /\b(engineer|developer|programmer|manager|designer|analyst|consultant|intern|trainee|lead|officer|executive|director|head|specialist|coordinator|assistant|associate|architect|scientist|administrator|founder|teacher|lecturer|nurse|accountant|recruiter|writer|editor|marketer|representative|technician|supervisor|tester)\b/i;
+const CURRENT_ROLE_RE = /\b(present|current|ongoing|now|to\s+date|till\s+date)\b/i;
+const DATE_PATTERN = `(?:(?:${MONTH_TOKEN_PATTERN})[\\s.,]*)?(?:\\d{1,2}[/-])?\\d{4}`;
+const DATE_RANGE_SOURCE = `${DATE_PATTERN}${RANGE_SEPARATOR_PATTERN}(?:${PRESENT_TOKEN_PATTERN}|${DATE_PATTERN})`;
+const DATE_RANGE_RE = new RegExp(DATE_RANGE_SOURCE, "i");
+const DATE_RANGES_RE = new RegExp(DATE_RANGE_SOURCE, "gi");
+const DATE_WORDS_RE = new RegExp(`\\b(?:${MONTH_TOKEN_PATTERN}|${PRESENT_TOKEN_PATTERN})\\b`, "gi");
+const isDateOnly = (segment = "") => !/[a-z]/i.test(segment.replace(DATE_WORDS_RE, ""));
+const ROLE_SEGMENT_SPLIT_RE = /\s*(?:\||·|•|—|–|\t| {2,}| - |,| at | @ )\s*/i;
+const WORK_ARRANGEMENT_RE = /^(remote|hybrid|on-?site|full[- ]time|part[- ]time|contract|freelance)$/i;
 
-  const content = await chatCompletion({
-    model: SMALL_MODEL,
-    maxTokens: 900,
-    jsonMode: true,
-    system: "You extract resume profile data with high precision. Return valid compact JSON only.",
-    prompt,
-    userId,
-    purpose: "profile_extract",
+/**
+ * The title and employer of the current role (the latest, when none says
+ * "Present"), read from the line with its dates and the lines around it.
+ * Both empty unless each can be told apart with confidence.
+ */
+const extractCurrentRole = (resumeText = "", location = "") => {
+  const none = { designation: "", organization: "" };
+  const lines = extractExperienceSectionText(resumeText)
+    .text.split("\n")
+    .map((line) => line.trim());
+  let datedLine = lines.findIndex((line) => DATE_RANGE_RE.test(line) && CURRENT_ROLE_RE.test(line));
+  if (datedLine < 0) datedLine = lines.findIndex((line) => DATE_RANGE_RE.test(line));
+  if (datedLine < 0) return none;
+
+  const locationParts = new Set(
+    location
+      .split(",")
+      .map((part) => part.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  // The dated line first, then the lines above it, then the ones below.
+  const segments = [datedLine, datedLine - 1, datedLine - 2, datedLine + 1, datedLine + 2]
+    .map((index) => lines[index] || "")
+    .filter((line) => line && !/^[-*•·▪◦]/.test(line) && line.length <= 120)
+    .flatMap((line) =>
+      line
+        .replace(DATE_RANGES_RE, " ")
+        .split(ROLE_SEGMENT_SPLIT_RE)
+        .map((segment) => segment.replace(/^[()[\]\s]+|[()[\]\s]+$/g, ""))
+    )
+    .filter(
+      (segment) =>
+        segment.length >= 2 &&
+        segment.split(/\s+/).length <= 6 &&
+        !isDateOnly(segment) &&
+        !locationParts.has(segment.toLowerCase()) &&
+        !WORK_ARRANGEMENT_RE.test(segment)
+    );
+  const designation = segments.find((segment) => ROLE_TITLE_RE.test(segment));
+  const organization =
+    designation && segments.find((segment) => segment !== designation && !ROLE_TITLE_RE.test(segment));
+  return designation && organization ? { designation, organization } : none;
+};
+
+// Country names in English, for telling "Kochi, India" (a country) from
+// "Austin, TX" or "Pune, Maharashtra" (a region) in the candidate's location.
+const COUNTRY_NAMES = (() => {
+  const names = new Set(["usa", "us", "u.s.", "u.s.a.", "uk", "u.k.", "uae"]);
+  try {
+    const regions = new Intl.DisplayNames(["en"], { type: "region" });
+    const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    for (const first of letters) {
+      for (const second of letters) {
+        const name = regions.of(`${first}${second}`);
+        if (name && name !== `${first}${second}`) names.add(name.toLowerCase());
+      }
+    }
+  } catch {
+    // No region names here; only the abbreviations above are recognized.
+  }
+  return names;
+})();
+
+const PHONE_RE = /\+?\(?\d[\d\s().-]{7,}\d/g;
+const YEAR_RANGE_RE = /^(19|20)\d{2}\s*[-–—]\s*(19|20)\d{2}$/;
+
+/**
+ * The profile fields, read from the resume by rule rather than by a model:
+ * the same contact rules the optimizer uses, and the analyzer's count of
+ * experience from dated work history. Anything that can't be read with
+ * confidence comes back empty, for the candidate to fill in.
+ */
+const extractProfileFromText = (resumeText = "") => {
+  // parsePdf appends every link in the file as a "Profile Links:" line, which
+  // in a short resume can land among the first lines; it isn't the header.
+  const head = resumeText
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !/^profile links:/i.test(line))
+    .slice(0, 15);
+  const name = extractCandidateName(resumeText);
+  // A name set in capitals ("JOHN DOE") is a heading style, not its spelling.
+  const fullName =
+    name === name.toUpperCase()
+      ? name.toLowerCase().replace(/(^|[\s'-])([a-z])/g, (match, before, letter) => before + letter.toUpperCase())
+      : name;
+
+  // In the header only, so a date range further down is never read as one.
+  const phone =
+    head
+      .flatMap((line) => line.match(PHONE_RE) || [])
+      .map((match) => match.trim())
+      .find((match) => {
+        const digits = match.replace(/\D/g, "").length;
+        return digits >= 9 && digits <= 15 && !YEAR_RANGE_RE.test(match);
+      }) || "";
+
+  // Links from the header, plus any whose address carries part of the
+  // candidate's name (a personal site listed further down). Other links in
+  // the body are usually employers' or projects', never the portfolio.
+  const nameTokens = fullName
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((token) => token.length >= 3);
+  const headLinks = extractExternalLinks(head.join("\n"));
+  const allLinks = [
+    ...headLinks,
+    ...(resumeText.match(/https?:\/\/[^\s<>()|]+/gi) || []),
+  ].map((url) => normalizeProfileUrl(url)).filter(Boolean);
+  const linkFor = (domains) => allLinks.find((url) => urlMatchesDomains(url, domains)) || "";
+  const personal = allLinks.filter((url) => {
+    if (headLinks.some((link) => normalizeProfileUrl(link) === url)) return true;
+    const host = new URL(url).hostname.toLowerCase();
+    return nameTokens.some((token) => host.includes(token));
   });
+  const knownProfiles = Object.values(PROFILE_LINK_DOMAINS).flat();
+  const portfolio = personal.map((url) => normalizePortfolioUrl(url)).find(Boolean) || "";
+  const otherLink =
+    personal.find(
+      (url) => url !== portfolio && !urlMatchesDomains(url, knownProfiles)
+    ) || "";
 
-  if (!content) {
-    throw new Error("OpenAI returned empty profile extraction.");
-  }
+  const location = extractContactLocation(extractContactLines(resumeText), resumeText);
+  const locationParts = location.split(",").map((part) => part.trim()).filter(Boolean);
+  const lastPart = locationParts[locationParts.length - 1] || "";
+  const country = locationParts.length > 1 && COUNTRY_NAMES.has(lastPart.toLowerCase()) ? lastPart : "";
 
-  const jsonBlock = extractFirstJsonObject(content);
-  if (!jsonBlock) {
-    throw new Error("OpenAI returned non-JSON profile extraction.");
-  }
+  // A stated total ("8+ years of experience") wins over one added up from
+  // dates, which misses gaps the dates don't show and roles without dates.
+  const statedYears = resumeText.match(
+    /\b(\d{1,2})(?:\.\d)?\s*\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:professional\s+|industry\s+|work\s+|relevant\s+)?experience\b/i
+  )?.[1];
+  const countedYears = estimateTotalExperienceYears(resumeText);
+  const experienceYears = statedYears || (countedYears >= 0.5 ? String(countedYears) : "");
 
-  return sanitizeProfile(JSON.parse(jsonBlock));
+  const { designation, organization } = extractCurrentRole(resumeText, location);
+
+  return sanitizeProfile({
+    fullName,
+    email: extractCandidateEmail(resumeText),
+    phone,
+    currentDesignation: designation,
+    currentOrganization: organization,
+    behance: linkFor(PROFILE_LINK_DOMAINS.behance),
+    github: linkFor(PROFILE_LINK_DOMAINS.github),
+    linkedin: linkFor(PROFILE_LINK_DOMAINS.linkedin),
+    portfolio,
+    otherLink,
+    city: locationParts.length > 1 ? locationParts[0] : "",
+    country,
+    experienceYears,
+  });
 };
 
 const ensureStringArray = (value) => {
@@ -587,11 +708,12 @@ export async function POST(req) {
     const shouldExtractProfile = formData.get("extractProfile") === "true";
     const shouldExtractBaseResume = formData.get("extractBaseResume") === "true";
 
-    // Plain text extraction is free and stays open. Reading the resume into
+    // Plain text extraction is free and stays open, and so is reading the
+    // profile fields, which is done by rule. Reading the whole resume into
     // structured fields is a model call, so it needs a signed-in caller and
     // stays under the hourly ceiling.
     let userId = null;
-    if (shouldExtractProfile || shouldExtractBaseResume) {
+    if (shouldExtractBaseResume) {
       const user = await getAuthenticatedUser(req);
       if (!user) {
         return NextResponse.json(
@@ -604,7 +726,7 @@ export async function POST(req) {
       const recentExtractions = await countModelCalls(
         getSupabaseAdminClient(),
         userId,
-        ["profile_extract", "base_resume_extract"],
+        ["base_resume_extract"],
         60
       );
       if (recentExtractions >= HOURLY_MODEL_CALL_LIMITS.resumeExtraction) {
@@ -662,7 +784,7 @@ export async function POST(req) {
       return NextResponse.json({ success: true, message: cleaned });
     }
 
-    const profile = await extractProfileWithAI(cleaned, userId);
+    const profile = extractProfileFromText(cleaned);
 
     return NextResponse.json({ success: true, message: cleaned, profile });
   } catch (error) {

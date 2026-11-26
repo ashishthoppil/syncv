@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Sparkles } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, LayoutGrid, Sparkles, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { RESUME_TEMPLATE_CONFIGS } from "@/components/resume-templates/config";
 import type {
@@ -186,9 +187,11 @@ const TemplateTile = ({
 export const ResumeTemplatePicker = ({
   selected,
   onSelect,
+  columns = 3,
 }: {
   selected: ResumeTemplateId;
   onSelect: (id: ResumeTemplateId) => void;
+  columns?: 2 | 3;
 }) => (
   <div className="space-y-4">
     {TEMPLATE_GROUPS.map((group, index) => {
@@ -199,7 +202,7 @@ export const ResumeTemplatePicker = ({
       return (
         <div key={group.id}>
           <p className="mb-2 text-[11px] font-medium text-slate-500">{group.label}</p>
-          <div className="grid grid-cols-3 gap-3">
+          <div className={cn("grid gap-3", columns === 2 ? "grid-cols-2 gap-4" : "grid-cols-3")}>
             {templates.map((template) => (
               <TemplateTile
                 key={template.id}
@@ -227,3 +230,176 @@ export const ResumeTemplatePicker = ({
     })}
   </div>
 );
+
+// The five shown beside a preview, a mix of modern and country formats. The
+// rest are a click away in the side panel.
+const FEATURED_TEMPLATES: ResumeTemplateId[] = [
+  "bold-modern",
+  "us-standard",
+  "classic-blue",
+  "uk-cv",
+  "minimal-slate",
+];
+
+const featuredTemplates = (selected: ResumeTemplateId) => {
+  // Whatever is in use is always one of the five, in place of the last.
+  const ids = FEATURED_TEMPLATES.includes(selected)
+    ? FEATURED_TEMPLATES
+    : [...FEATURED_TEMPLATES.slice(0, -1), selected];
+  return ids
+    .map((id) => RESUME_TEMPLATE_CONFIGS.find((template) => template.id === id))
+    .filter((template): template is ResumeTemplateConfig => Boolean(template));
+};
+
+/**
+ * Every template, in a panel that slides in from the right edge. It doesn't
+ * block the page, so the resume beside it can be watched changing while you
+ * pick; the cross or Escape closes it.
+ */
+const TemplateDrawer = ({
+  container,
+  selected,
+  onSelect,
+  onClose,
+}: {
+  container: HTMLElement;
+  selected: ResumeTemplateId;
+  onSelect: (id: ResumeTemplateId) => void;
+  onClose: () => void;
+}) => {
+  const [closing, setClosing] = useState(false);
+  const close = () => setClosing(true);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setClosing(true);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
+  return createPortal(
+    <aside
+      data-template-drawer=""
+      aria-label="All templates"
+      onAnimationEnd={(event) => {
+        if (closing && event.target === event.currentTarget) onClose();
+      }}
+      className={cn(
+        "fixed inset-y-0 right-0 z-[95] flex w-full max-w-[26rem] flex-col border-l border-slate-200 bg-white shadow-[-28px_0_60px_-32px_rgba(15,23,42,0.45)]",
+        closing
+          ? "animate-out fill-mode-forwards slide-out-to-right duration-200 ease-in"
+          : "animate-in slide-in-from-right duration-300 ease-out"
+      )}
+    >
+      <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-6 pb-4 pt-[calc(1.25rem+env(safe-area-inset-top))]">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">All templates</h2>
+          <p className="mt-0.5 text-sm text-slate-500">Your resume updates as you pick.</p>
+        </div>
+        <button
+          type="button"
+          aria-label="Close templates"
+          onClick={close}
+          className="-mr-2 rounded-full p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/20"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </header>
+      <div className="touch-scroll min-h-0 flex-1 overflow-y-auto px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-5">
+        <ResumeTemplatePicker selected={selected} onSelect={onSelect} columns={2} />
+      </div>
+    </aside>,
+    container
+  );
+};
+
+/**
+ * Five templates as a strip of thumbnails at the edge of a resume preview (a
+ * column beside the page on wide screens, a row above it on narrow ones), with
+ * the rest in a side panel, so switching never means leaving the page.
+ */
+export const ResumeTemplateRail = ({
+  selected,
+  onSelect,
+  className,
+}: {
+  selected: ResumeTemplateId;
+  onSelect: (id: ResumeTemplateId) => void;
+  className?: string;
+}) => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Where the side panel goes: the page, or the dialog this strip sits in,
+  // since a modal dialog blocks clicks everywhere outside itself.
+  const [drawerHost, setDrawerHost] = useState<HTMLElement | null>(null);
+  const openDrawer = () =>
+    setDrawerHost(rootRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body);
+
+  return (
+    <div
+      ref={rootRef}
+      className={cn(
+        "no-scrollbar flex gap-4 overflow-x-auto lg:flex-col lg:gap-5 lg:overflow-y-auto lg:overflow-x-hidden",
+        className
+      )}
+    >
+      {featuredTemplates(selected).map((template) => {
+        const active = selected === template.id;
+        return (
+          <button
+            key={template.id}
+            type="button"
+            onClick={() => onSelect(template.id)}
+            aria-pressed={active}
+            aria-label={`${template.label} template`}
+            title={template.description}
+            className="group w-[84px] shrink-0 text-left focus-visible:outline-none"
+          >
+            <span
+              className={cn(
+                "relative block overflow-hidden rounded-lg border bg-white shadow-sm transition",
+                active
+                  ? "border-slate-900 ring-2 ring-slate-900/15"
+                  : "border-slate-200 group-hover:-translate-y-0.5 group-hover:border-slate-400 group-hover:shadow-md group-focus-visible:ring-2 group-focus-visible:ring-slate-900/20"
+              )}
+            >
+              {active ? (
+                <span className="absolute right-1.5 top-1.5 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-slate-900 text-white">
+                  <Check className="h-2.5 w-2.5" strokeWidth={3} />
+                </span>
+              ) : null}
+              <TemplateThumbnail templateId={template.id} />
+            </span>
+            <span
+              className={cn(
+                "mt-1.5 block truncate text-center text-[11px]",
+                active ? "font-semibold text-slate-900" : "font-medium text-slate-500"
+              )}
+            >
+              {template.label}
+            </span>
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        onClick={openDrawer}
+        className="flex w-[84px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-white/70 px-2 py-3 text-center text-[11px] font-medium text-slate-600 transition-colors hover:border-slate-400 hover:bg-white hover:text-slate-900 max-lg:aspect-[3/4] lg:flex-row lg:py-2"
+      >
+        <LayoutGrid className="h-4 w-4 shrink-0" />
+        <span>
+          View all
+          <span className="sr-only"> templates</span>
+        </span>
+      </button>
+      {drawerHost ? (
+        <TemplateDrawer
+          container={drawerHost}
+          selected={selected}
+          onSelect={onSelect}
+          onClose={() => setDrawerHost(null)}
+        />
+      ) : null}
+    </div>
+  );
+};

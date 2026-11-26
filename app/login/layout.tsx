@@ -9,7 +9,7 @@ import { buildMetadata } from "@/lib/seo/metadata";
 export const metadata = buildMetadata({
   title: "Log In",
   description:
-    "Log in to SynCV to access your base resume, tailored resumes, scans and job tracker.",
+    "Log in to SynCV to access your resumes, tailored versions, scans and job tracker.",
   path: "/login",
   noIndex: true,
 });

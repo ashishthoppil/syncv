@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authedFetch } from "@/lib/authed-fetch";
 import { DEFAULT_SPEECH_LOCALE } from "@/lib/speech-locales";
+import type { VoicePart } from "./types";
 
 // Everything the mock interview does with sound: the interviewer's voice, the
 // live transcript of the candidate's answer, and the lobby's microphone check.
@@ -100,11 +101,42 @@ const splitForSpeech = (text: string) =>
 
 export type VoiceStatus = "idle" | "preparing" | "speaking";
 
+type LoadedClip = { url: string; speechEnd: number | null };
+
+// The speech model leaves up to two seconds of silence after the last word.
+// Between the parts of a line that reads as a dead pause, so a clip is cut
+// this long after its speech ends.
+const SPEECH_TAIL_SEC = 0.3;
+
 /**
- * Speaks the interviewer's lines. With the server voice on, each line is
- * fetched as MP3 by its key and cached for the session, so a prefetched line
- * plays instantly and "repeat" costs nothing. If the server voice fails twice
- * in a row, the rest of the interview uses the device's voice.
+ * Where the speech in a clip ends, in seconds, or null when that can't be
+ * told (no audio decoding here, or a clip that is all quiet), in which case
+ * the clip plays to its end.
+ */
+const findSpeechEnd = async (blob: Blob) => {
+  try {
+    const Offline =
+      window.OfflineAudioContext ||
+      (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+        .webkitOfflineAudioContext;
+    if (!Offline) return null;
+    const audio = await new Offline(1, 1, 24000).decodeAudioData(await blob.arrayBuffer());
+    const samples = audio.getChannelData(0);
+    let last = samples.length - 1;
+    while (last > 0 && Math.abs(samples[last]) < 0.01) last -= 1;
+    const end = last / audio.sampleRate;
+    return end > 0.2 ? end : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Speaks the interviewer's lines. A line comes in parts: the phrases every
+ * interview shares are static recordings, the rest is fetched as MP3 by its
+ * key. Both are cached for the session, so a prefetched line plays instantly
+ * and "repeat" costs nothing. If the server voice fails twice in a row, the
+ * rest of the interview uses the device's voice.
  *
  * `speak` resolves true once the line is over (finished, skipped or muted) and
  * false if `stop` superseded it, so the caller knows whether to carry on.
@@ -117,9 +149,10 @@ export const useInterviewVoice = ({
   mode: "openai" | "browser";
 }) => {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const cacheRef = useRef(new Map<string, Promise<string | null>>());
+  const cacheRef = useRef(new Map<string, Promise<LoadedClip | null>>());
   const failuresRef = useRef(0);
   const tokenRef = useRef(0);
+  const skipsRef = useRef(0);
   const cancelRef = useRef<() => void>(() => {});
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const deviceVoiceRef = useRef<SpeechSynthesisVoice | null>(null);
@@ -150,30 +183,37 @@ export const useInterviewVoice = ({
   };
 
   const load = useCallback(
-    (key: string): Promise<string | null> => {
+    (part: VoicePart): Promise<LoadedClip | null> => {
       if (mode !== "openai" || !sessionId || failuresRef.current >= 2) {
         return Promise.resolve(null);
       }
       const cache = cacheRef.current;
-      const cached = cache.get(key);
+      const cacheKey = part.clip || part.key;
+      const cached = cache.get(cacheKey);
       if (cached) return cached;
-      const request = authedFetch("/api/interview/mock/voice", {
-        method: "POST",
-        body: JSON.stringify({ sessionId, key }),
-      })
-        .then(async (response) => {
-          if (!response.ok) throw new Error(`Voice request failed: ${response.status}`);
-          const blob = await response.blob();
-          if (!blob.size) throw new Error("Voice request returned no audio.");
+      const toClip = async (response: Response): Promise<LoadedClip> => {
+        if (!response.ok) throw new Error(`Voice request failed: ${response.status}`);
+        const blob = await response.blob();
+        if (!blob.size) throw new Error("Voice request returned no audio.");
+        return { url: URL.createObjectURL(blob), speechEnd: await findSpeechEnd(blob) };
+      };
+      const fromServer = () =>
+        authedFetch("/api/interview/mock/voice", {
+          method: "POST",
+          body: JSON.stringify({ sessionId, key: part.key }),
+        }).then(toClip);
+      // A recording that can't be had is spoken by the server instead.
+      const request = (part.clip ? fetch(part.clip).then(toClip).catch(fromServer) : fromServer())
+        .then((clip) => {
           failuresRef.current = 0;
-          return URL.createObjectURL(blob);
+          return clip;
         })
         .catch(() => {
           failuresRef.current += 1;
-          cache.delete(key);
+          cache.delete(cacheKey);
           return null;
         });
-      cache.set(key, request);
+      cache.set(cacheKey, request);
       return request;
     },
     [mode, sessionId]
@@ -184,23 +224,26 @@ export const useInterviewVoice = ({
     const cache = cacheRef.current;
     failuresRef.current = 0;
     return () => {
-      cache.forEach((request) => request.then((url) => url && URL.revokeObjectURL(url)));
+      cache.forEach((request) => request.then((clip) => clip && URL.revokeObjectURL(clip.url)));
       cache.clear();
     };
   }, [sessionId]);
 
-  const playUrl = (url: string) =>
+  const playUrl = (url: string, stopAt: number | null) =>
     new Promise<"done" | "blocked" | "failed">((resolve) => {
       const audio = ensureAudio();
       let settled = false;
       let timer = 0;
+      let trimTimer = 0;
       const finish = (result: "done" | "blocked" | "failed") => {
         if (settled) return;
         settled = true;
         window.clearTimeout(timer);
+        window.clearTimeout(trimTimer);
         audio.onended = null;
         audio.onerror = null;
         audio.onloadedmetadata = null;
+        audio.onplaying = null;
         resolve(result);
       };
       cancelRef.current = () => {
@@ -217,6 +260,15 @@ export const useInterviewVoice = ({
         window.clearTimeout(timer);
         timer = window.setTimeout(() => finish("done"), (audio.duration + 3) * 1000);
       };
+      if (stopAt !== null) {
+        audio.onplaying = () => {
+          window.clearTimeout(trimTimer);
+          trimTimer = window.setTimeout(() => {
+            audio.pause();
+            finish("done");
+          }, Math.max(0, stopAt - audio.currentTime) * 1000);
+        };
+      }
       audio.src = url;
       audio.play().catch((error: unknown) => {
         finish(error instanceof DOMException && error.name === "NotAllowedError" ? "blocked" : "failed");
@@ -281,22 +333,40 @@ export const useInterviewVoice = ({
 
   /** Ends the current line early; its `speak` resolves true and the flow carries on. */
   const skip = useCallback(() => {
+    skipsRef.current += 1;
     cancelRef.current();
   }, []);
 
   const speak = useCallback(
-    async (key: string, text: string) => {
+    async (parts: VoicePart[]) => {
       stop();
       const token = tokenRef.current;
-      if (mutedRef.current || !text) return true;
+      const skips = skipsRef.current;
+      const textFrom = (index: number) =>
+        joinText(...parts.slice(index).map((part) => part.text));
+      if (mutedRef.current || !textFrom(0)) return true;
       setStatus("preparing");
-      const url = await load(key);
-      if (token !== tokenRef.current) return false;
-      setStatus("speaking");
-      const result = url ? await playUrl(url) : "failed";
-      if (token !== tokenRef.current) return false;
-      if (result === "blocked") setBlocked(true);
-      if (result === "failed" && !mutedRef.current) await speakOnDevice(text);
+      // Every part starts loading now, so each is ready when the one before it ends.
+      const loads = parts.map(load);
+      for (let index = 0; index < parts.length; index += 1) {
+        const clip = await loads[index];
+        if (token !== tokenRef.current) return false;
+        if (skips !== skipsRef.current || mutedRef.current) break;
+        setStatus("speaking");
+        const result = clip
+          ? await playUrl(clip.url, clip.speechEnd === null ? null : clip.speechEnd + SPEECH_TAIL_SEC)
+          : "failed";
+        if (token !== tokenRef.current) return false;
+        if (result === "blocked") {
+          setBlocked(true);
+          break;
+        }
+        if (result === "failed") {
+          // The device's voice reads whatever is left of the line.
+          if (!mutedRef.current && skips === skipsRef.current) await speakOnDevice(textFrom(index));
+          break;
+        }
+      }
       if (token !== tokenRef.current) return false;
       setStatus("idle");
       return true;
@@ -306,7 +376,7 @@ export const useInterviewVoice = ({
     [load, stop]
   );
 
-  const prefetch = useCallback((key: string) => void load(key), [load]);
+  const prefetch = useCallback((parts: VoicePart[]) => parts.forEach((part) => void load(part)), [load]);
 
   const setMuted = useCallback(
     (value: boolean) => {

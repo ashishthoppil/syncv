@@ -1245,7 +1245,7 @@ const PAGE_BOX = {
 
 const ZOOM_STEPS = [1, 1.25, 1.5, 1.75, 2, 2.5];
 
-const DocumentPreview = ({
+export const DocumentPreview = ({
   html,
   page,
   zoom,
@@ -1290,8 +1290,11 @@ const DocumentPreview = ({
       data-tour={tourId}
       className="overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.05),0_12px_28px_-16px_rgba(15,23,42,0.25)]"
     >
-      {/* Zoomed past the width of the screen, the page pans sideways. */}
-      <div ref={frameRef} className="touch-scroll overflow-x-auto overflow-y-hidden">
+      {/* Zoomed past the width of the screen, the page pans sideways. Only that
+          sideways pan is kept from spilling over: up and down belong to the
+          screen or dialog around the page, and a frame that contained both
+          axes swallowed vertical scrolls over the page in Chrome. */}
+      <div ref={frameRef} className="overflow-x-auto overflow-y-hidden overscroll-x-contain">
         <div className="relative" style={{ width: width * scale, height: sheetHeight * scale }}>
           <div
             ref={sheetRef}
@@ -2044,22 +2047,22 @@ export const MobileScanFlow = ({
           {baseResumeLoading ? (
             <div className={cn(RESUME_FIELD, "text-slate-500")}>
               <Loader2 className="h-[22px] w-[22px] shrink-0 animate-spin" />
-              <span className="text-sm">Loading your base resume…</span>
+              <span className="text-sm">Loading your resume…</span>
             </div>
           ) : baseResumes.length === 0 ? (
             <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
               <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
               <div className="min-w-0 text-sm text-amber-900">
-                <p className="font-semibold">No base resume yet</p>
+                <p className="font-semibold">No resume yet</p>
                 <p className="mt-0.5 leading-relaxed">
-                  Set up your base resume first — every scan is tailored from it.
+                  Add a resume first — every scan is tailored from it.
                 </p>
                 <button
                   type="button"
                   onClick={onManageBaseResumes}
                   className="mt-3 inline-flex h-10 items-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground"
                 >
-                  Set up base resume
+                  Add a resume
                 </button>
               </div>
             </div>
@@ -2168,7 +2171,7 @@ export const MobileScanFlow = ({
         <BottomSheet
           open={baseSheetOpen}
           onOpenChange={setBaseSheetOpen}
-          title="Select a base resume"
+          title="Select a resume"
           description="Choose the resume you want to use for this scan."
         >
           <ul className="space-y-2.5">

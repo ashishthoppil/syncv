@@ -1,0 +1,26 @@
+{
+  "model": "gpt-4o-mini-tts",
+  "voice": "coral",
+  "direction": "You are a warm, professional job interviewer on a video call. Speak clearly and at a calm, measured pace, slightly slower than casual conversation, with natural pauses between sentences. Enunciate every word. Sound encouraging but neutral: never sarcastic, never overly excited.",
+  "clips": {
+    "I'll ask you 10 questions in 4 short sections. Take a moment to think before you answer, and speak as you would in a real interview. When you've finished an answer, press Done.": "/interview-voice/12d06875d777dc9f.mp3",
+    "I'll ask you 11 questions in 4 short sections. Take a moment to think before you answer, and speak as you would in a real interview. When you've finished an answer, press Done.": "/interview-voice/60b57ba8ffca90d9.mp3",
+    "I'll ask you 12 questions in 4 short sections. Take a moment to think before you answer, and speak as you would in a real interview. When you've finished an answer, press Done.": "/interview-voice/187e328324e0e5ce.mp3",
+    "Let's start with a little about you.": "/interview-voice/3297b58745fd6400.mp3",
+    "Now let's move on to a little about you.": "/interview-voice/d22325d732bbd741.mp3",
+    "Let's start with the core skills for this role.": "/interview-voice/4dc26039b8d811dc.mp3",
+    "Now let's move on to the core skills for this role.": "/interview-voice/d5fb6f3516fe5849.mp3",
+    "Let's start with a few problem-solving scenarios.": "/interview-voice/4f385eed66e9cf9e.mp3",
+    "Now let's move on to a few problem-solving scenarios.": "/interview-voice/e9cbb9c17c452b3a.mp3",
+    "Let's start with how you've handled situations in the past.": "/interview-voice/015d13789e52abbd.mp3",
+    "Now let's move on to how you've handled situations in the past.": "/interview-voice/9eb87407f9d8b186.mp3",
+    "Thank you.": "/interview-voice/8f48ffbcfe1676ec.mp3",
+    "Okay, thanks for that.": "/interview-voice/a15efd17ed981a50.mp3",
+    "Alright.": "/interview-voice/9a3ac2eebfc11bbe.mp3",
+    "Got it, thank you.": "/interview-voice/3de3a7b0ba96166c.mp3",
+    "Thanks.": "/interview-voice/55fbbc2d52479217.mp3",
+    "That was the last question.": "/interview-voice/2dd84dce34b2ad99.mp3",
+    "Thank you for your time.": "/interview-voice/dbfe9bc68bbff8f9.mp3",
+    "Give me a moment while I review your answers.": "/interview-voice/06853e8ead234c8c.mp3"
+  }
+}

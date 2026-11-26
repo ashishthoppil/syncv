@@ -150,6 +150,17 @@ export const useAssist = (access: FieldAccess, initial: AssistHistory = {}) => {
     setHistory(next);
   };
 
+  /** Keep keys pointing at the same entries after `list[a]` and `list[b]` swap places. */
+  const swapEntries = (list: AssistList, a: number, b: number) => {
+    const next: AssistHistory = {};
+    Object.entries(historyRef.current).forEach(([key, state]) => {
+      const parsed = parseKey(key);
+      if (parsed.list !== list || (parsed.index !== a && parsed.index !== b)) next[key] = state;
+      else next[assistKey(list, parsed.index === a ? b : a)] = state;
+    });
+    setHistory(next);
+  };
+
   const reset = useCallback(() => setHistory({}), [setHistory]);
 
   return {
@@ -159,6 +170,7 @@ export const useAssist = (access: FieldAccess, initial: AssistHistory = {}) => {
     run,
     undo,
     removeEntry,
+    swapEntries,
     reset,
   };
 };

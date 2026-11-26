@@ -6,6 +6,7 @@ import {
   ExpandableList,
   PAID_VISIBLE_FEATURES,
   PlanPrice,
+  usePlanCardHeights,
   usePricingRegion,
 } from "@/components/plan-billing";
 import { Badge } from "@/components/ui/badge";
@@ -65,6 +66,8 @@ const Pricing = () => {
   // shows on the Monthly tab alone.
   const visiblePlans = plans.filter((plan) => planOffersPeriod(plan, billingPeriod));
   const threeUp = visiblePlans.length > 2;
+  // Cards side by side match heights; opening Pro's list grows Pro alone.
+  const gridRef = usePlanCardHeights();
 
   return (
     <section id="pricing" className="w-full px-6 py-16 sm:py-24">
@@ -84,8 +87,9 @@ const Pricing = () => {
           below that they stack at a readable width rather than squeezing a
           price into a third. */}
       <div
+        ref={gridRef}
         className={cn(
-          "mx-auto mt-12 grid grid-cols-1 items-start gap-8 sm:mt-14",
+          "mx-auto mt-12 grid grid-cols-1 gap-8 sm:mt-14",
           threeUp ? "max-w-md lg:max-w-6xl lg:grid-cols-3 lg:gap-6" : "max-w-4xl md:grid-cols-2"
         )}
       >

@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { isActiveSubscriptionStatus, resolvePlanSelection } from "@/lib/subscription-plans";
-import { retrieveSubscription, verifyDodoWebhook } from "@/lib/server/dodo-payments";
+import {
+  cancelDodoSubscription,
+  DODO_ENDED_STATUSES,
+  retrieveSubscription,
+  verifyDodoWebhook,
+} from "@/lib/server/dodo-payments";
 import { sendSubscriptionEmail } from "@/lib/server/email";
 import {
   getActiveSubscriptionForUser,
@@ -18,16 +23,19 @@ const isSubscriptionEvent = (type) =>
 
 /**
  * The user a subscription belongs to, from the metadata checkout put on it.
- * Null when there is none, or the account has been deleted since.
+ * `user` is null when there is none; `deleted` says the metadata names an
+ * account that has been deleted since.
  */
 const findSubscriber = async (supabase, subscription) => {
   const userId = subscription.metadata?.user_id;
-  if (typeof userId !== "string" || !UUID_PATTERN.test(userId)) return null;
+  if (typeof userId !== "string" || !UUID_PATTERN.test(userId)) {
+    return { user: null, deleted: false };
+  }
 
   const { data, error } = await supabase.auth.admin.getUserById(userId);
-  if (error?.status === 404) return null;
+  if (error?.status === 404) return { user: null, deleted: true };
   if (error) throw error;
-  return data?.user || null;
+  return { user: data?.user || null, deleted: !data?.user };
 };
 
 /**
@@ -48,8 +56,26 @@ const syncSubscription = async ({ supabase, subscription, paymentId, appUrl }) =
   let userId = existing?.user_id || null;
   let email = null;
   if (!existing) {
-    const subscriber = await findSubscriber(supabase, subscription);
+    const { user: subscriber, deleted } = await findSubscriber(supabase, subscription);
     if (!subscriber) {
+      // Paid for after its account was deleted (a checkout tab left open, or
+      // this event arriving after the deletion): nothing else would ever stop
+      // it, so it's cancelled here. Live mode only, where the money is real;
+      // test environments can share one Dodo test account but not one
+      // database, so there a missing account may just be another
+      // environment's.
+      const status = String(subscription.status || "").toLowerCase();
+      if (
+        deleted &&
+        process.env.DODO_PAYMENTS_ENVIRONMENT === "live_mode" &&
+        !DODO_ENDED_STATUSES.has(status)
+      ) {
+        await cancelDodoSubscription(subscriptionId);
+        console.warn("[dodo/webhook] cancelled a subscription whose account was deleted", {
+          subscriptionId,
+        });
+        return;
+      }
       console.warn("[dodo/webhook] no SynCV account for subscription; ignoring", {
         subscriptionId,
       });

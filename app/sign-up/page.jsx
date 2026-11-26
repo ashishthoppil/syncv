@@ -190,8 +190,10 @@ export default function SignUp() {
                   onChange={(e) => setPassword(e.target.value)}
                   className="pr-10"
                 />
+                {/* Out of the tab order, so Tab moves from field to field. */}
                 <button
                   type="button"
+                  tabIndex={-1}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 transition-colors hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
                   onClick={() => setShowPassword((current) => !current)}
                   aria-label={showPassword ? "Hide password" : "Show password"}
@@ -221,6 +223,7 @@ export default function SignUp() {
                 />
                 <button
                   type="button"
+                  tabIndex={-1}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 transition-colors hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
                   onClick={() =>
                     setShowConfirmPassword((current) => !current)

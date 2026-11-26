@@ -2008,9 +2008,9 @@ export const ScanSection = ({
         <SubscriptionGate
           event="scan_locked_upgrade_clicked"
           title="Your free trial has expired"
-          body="Scanning is paused until you upgrade to Pro. Everything you've already built — your base resumes, scores and generated documents — stays exactly where it is."
+          body="Scanning is paused until you upgrade to Pro. Everything you've already built — your resumes, scores and generated documents — stays exactly where it is."
           highlights={[
-            "Scan any job description against your base resume",
+            "Scan any job description against your resume",
             "Tailored CV and cover letter for every application",
             "Remote Jobs and Job Tracker included",
           ]}
@@ -2676,7 +2676,7 @@ export const ScanSection = ({
               Show photo
               {!resumePhotoUrl ? (
                 <span className="block text-[11px] text-slate-400">
-                  Add one under Personal details in your base resume.
+                  Add one under Personal details in your resume.
                 </span>
               ) : null}
             </span>
@@ -3144,7 +3144,7 @@ export const ScanSection = ({
 
               {baseResumeLoading ? (
                 <div className="flex items-center gap-2 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm text-slate-500">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading your base resume…
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading your resume…
                 </div>
               ) : hasBaseResume ? (
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -3156,8 +3156,8 @@ export const ScanSection = ({
                       <div>
                         <p className="text-sm font-semibold text-slate-800">
                           {baseResumeList.length > 1
-                            ? "Choose a base resume to tailor"
-                            : "Scanning against your base resume"}
+                            ? "Choose a resume to tailor"
+                            : "Scanning against your resume"}
                         </p>
                         <p className="text-xs text-slate-500">
                           The JD is compared to the selected resume.
@@ -3224,7 +3224,7 @@ export const ScanSection = ({
                     <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
                       Using{" "}
                       <span className="font-semibold text-slate-800">
-                        {baseResumeList[0]?.name || "your base resume"}
+                        {baseResumeList[0]?.name || "your resume"}
                       </span>
                       .
                     </p>
@@ -3234,16 +3234,16 @@ export const ScanSection = ({
                 <div className="flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 p-4">
                   <AlertCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
                   <div className="flex-1 text-sm text-amber-800">
-                    <p className="font-medium">No base resume yet</p>
+                    <p className="font-medium">No resume yet</p>
                     <p className="mt-0.5">
-                      Set up your base resume first — every scan is tailored from it.
+                      Add a resume first — every scan is tailored from it.
                     </p>
                     <Button
                       size="sm"
                       className="mt-3 rounded-md"
                       onClick={() => router.push("/scan?section=base-resume")}
                     >
-                      Set up base resume
+                      Add a resume
                     </Button>
                   </div>
                 </div>

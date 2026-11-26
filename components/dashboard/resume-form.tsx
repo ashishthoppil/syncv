@@ -17,6 +17,8 @@ import {
 } from "react";
 import { toast } from "react-toastify";
 import {
+  ArrowDown,
+  ArrowUp,
   Award,
   Briefcase,
   Camera,
@@ -62,6 +64,7 @@ import {
   uploadResumePhoto,
   useResumePhotoUrl,
 } from "@/lib/resume-photo";
+import { DurationPicker } from "@/components/dashboard/duration-picker";
 
 // ---- Types -----------------------------------------------------------------
 
@@ -1142,6 +1145,15 @@ export const ExperienceCard = ({
     onChange(value.filter((_, i) => i !== index));
     assist.removeEntry("experience", index);
   };
+  // Swaps a role with its neighbour; Rephrase state moves with it.
+  const moveEntry = (index: number, offset: -1 | 1) => {
+    const target = index + offset;
+    if (target < 0 || target >= value.length) return;
+    const next = value.slice();
+    [next[index], next[target]] = [next[target], next[index]];
+    onChange(next);
+    assist.swapEntries("experience", index, target);
+  };
 
   const rephrase = (index: number) => {
     const entry = value[index];
@@ -1177,81 +1189,102 @@ export const ExperienceCard = ({
     >
       <div className="space-y-3">
         {value.map((entry, index) => (
-          <div
-            key={index}
-            className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-700">
-                Experience {index + 1}
-              </span>
-              {value.length > 1 ? (
+          <div key={index} className="flex gap-2">
+            {/* Order on the page is order on the resume: up and down to rearrange. */}
+            {value.length > 1 ? (
+              <div className="flex shrink-0 flex-col gap-1 pt-2.5">
                 <button
                   type="button"
-                  aria-label="Remove role"
-                  className="rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                  onClick={() => removeEntry(index)}
+                  aria-label={`Move experience ${index + 1} up`}
+                  className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 shadow-sm transition-colors hover:border-slate-300 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-30"
+                  onClick={() => moveEntry(index, -1)}
+                  disabled={index === 0}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <ArrowUp className="h-4 w-4" />
                 </button>
-              ) : null}
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <span className={labelClass}>Designation</span>
-                <input
-                  className={inputClass}
-                  value={entry.designation}
-                  onChange={(event) =>
-                    updateEntry(index, { designation: event.target.value })
-                  }
-                />
+                <button
+                  type="button"
+                  aria-label={`Move experience ${index + 1} down`}
+                  className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 shadow-sm transition-colors hover:border-slate-300 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-30"
+                  onClick={() => moveEntry(index, 1)}
+                  disabled={index === value.length - 1}
+                >
+                  <ArrowDown className="h-4 w-4" />
+                </button>
               </div>
-              <div className="space-y-1">
-                <span className={labelClass}>Company</span>
-                <input
-                  className={inputClass}
-                  value={entry.company}
-                  onChange={(event) => updateEntry(index, { company: event.target.value })}
-                />
+            ) : null}
+            <div className="min-w-0 flex-1 space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700">
+                  Experience {index + 1}
+                </span>
+                {value.length > 1 ? (
+                  <button
+                    type="button"
+                    aria-label="Remove role"
+                    className="rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                    onClick={() => removeEntry(index)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                ) : null}
               </div>
-              <div className="space-y-1">
-                <span className={labelClass}>Location</span>
-                <input
-                  className={inputClass}
-                  value={entry.location}
-                  onChange={(event) => updateEntry(index, { location: event.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <span className={labelClass}>Duration</span>
-                <input
-                  className={inputClass}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <span className={labelClass}>Designation</span>
+                  <input
+                    className={inputClass}
+                    value={entry.designation}
+                    onChange={(event) =>
+                      updateEntry(index, { designation: event.target.value })
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <span className={labelClass}>Company</span>
+                  <input
+                    className={inputClass}
+                    value={entry.company}
+                    onChange={(event) => updateEntry(index, { company: event.target.value })}
+                  />
+                </div>
+                <DurationPicker
+                  className="col-span-2"
                   value={entry.duration}
-                  onChange={(event) => updateEntry(index, { duration: event.target.value })}
+                  onChange={(duration) => updateEntry(index, { duration })}
+                  labelClass={labelClass}
+                  triggerClass={inputClass}
                 />
+                <div className="col-span-2 space-y-1">
+                  <span className={labelClass}>Location</span>
+                  <input
+                    className={inputClass}
+                    value={entry.location}
+                    onChange={(event) => updateEntry(index, { location: event.target.value })}
+                  />
+                </div>
               </div>
-            </div>
-            <div className="space-y-1">
-              <span className={labelClass}>
-                What did you do at this company? (add at least 2-3 lines)
-              </span>
-              <div className="relative">
-                <textarea
-                  className={`${inputClass} min-h-[96px] resize-y pb-10 leading-relaxed`}
-                  value={entry.text}
-                  readOnly={assist.pending(assistKey("experience", index))}
-                  onChange={(event) => updateEntry(index, { text: event.target.value })}
-                  placeholder="Describe your work here, then tap Rephrase to turn it into sharp, ATS-friendly bullet points."
-                />
-                <AssistButtons
-                  assist={assist}
-                  field={assistKey("experience", index)}
-                  icon={Wand2}
-                  label="Rephrase"
-                  doneLabel="Rephrased"
-                  onRun={() => rephrase(index)}
-                />
+              <div className="space-y-1">
+                <span className={labelClass}>
+                  What did you do at this company? (add at least 2-3 lines)
+                </span>
+                <div className="relative">
+                  <textarea
+                    className={`${inputClass} min-h-[96px] resize-y pb-10 leading-relaxed`}
+                    value={entry.text}
+                    readOnly={assist.pending(assistKey("experience", index))}
+                    onChange={(event) => updateEntry(index, { text: event.target.value })}
+                    placeholder="Describe your work here, then tap Rephrase to turn it into sharp, ATS-friendly bullet points."
+                  />
+                  <AssistButtons
+                    assist={assist}
+                    field={assistKey("experience", index)}
+                    icon={Wand2}
+                    label="Rephrase"
+                    doneLabel="Rephrased"
+                    onRun={() => rephrase(index)}
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -1423,20 +1456,19 @@ export const EducationCard = ({
                     }
                   />
                 </div>
-                <div className="space-y-1">
+                <DurationPicker
+                  className="col-span-2"
+                  value={entry.duration}
+                  onChange={(duration) => updateEntry(index, { duration })}
+                  labelClass={labelClass}
+                  triggerClass={inputClass}
+                />
+                <div className="col-span-2 space-y-1">
                   <span className={labelClass}>Location</span>
                   <input
                     className={inputClass}
                     value={entry.location}
                     onChange={(event) => updateEntry(index, { location: event.target.value })}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <span className={labelClass}>Duration</span>
-                  <input
-                    className={inputClass}
-                    value={entry.duration}
-                    onChange={(event) => updateEntry(index, { duration: event.target.value })}
                   />
                 </div>
               </div>

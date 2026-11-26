@@ -23,6 +23,16 @@ import {
   sharesLanguage,
 } from "@/lib/languages";
 import {
+  extractCandidateEmail,
+  extractCandidateName,
+  extractCandidatePhone,
+  extractContactLines,
+  extractContactLocation,
+  extractProfileLinksOnly,
+  LOCATION_SHAPE_RE,
+  TITLE_WORD_RE,
+} from "@/lib/server/resume-contact";
+import {
   buildKeywordWeightMap,
   keywordPriority,
   keywordWeightOf,
@@ -97,101 +107,6 @@ const sanitizeAllowedCharacters = (text = "") =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-const normalizeUrlCandidate = (value = "") => {
-  const cleaned = ensureString(value).replace(/[),.;]+$/g, "");
-  if (!cleaned) return "";
-  if (/^https?:\/\//i.test(cleaned)) return cleaned;
-  if (
-    /^(www\.)?(linkedin\.com|github\.com|behance\.net|gitlab\.com|medium\.com|dribbble\.com|portfolio\.|about\.me|linktr\.ee)/i.test(
-      cleaned
-    )
-  ) {
-    return `https://${cleaned.replace(/^www\./i, "www.")}`;
-  }
-  return "";
-};
-
-// Identity key for a URL so the same profile listed in two forms — with/without
-// "www.", "http" vs "https", a trailing slash, or differing case — dedupes to a
-// single entry (e.g. "www.linkedin.com/in/x" and "linkedin.com/in/x").
-const canonicalLinkKey = (url = "") =>
-  ensureString(url)
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
-    .replace(/\/+$/, "");
-
-const extractExternalLinks = (text = "") => {
-  const content = String(text || "");
-  const links = [];
-  const seen = new Set();
-
-  const add = (raw = "") => {
-    const normalized = normalizeUrlCandidate(raw);
-    if (!normalized) return;
-    const key = canonicalLinkKey(normalized);
-    if (seen.has(key)) return;
-    seen.add(key);
-    links.push(normalized);
-  };
-
-  const directUrlRegex = /(?:https?:\/\/|www\.)[^\s<>()]+/gi;
-  let m;
-  while ((m = directUrlRegex.exec(content)) !== null) add(m[0]);
-
-  const domainPathRegex =
-    /\b(linkedin\.com\/[^\s<>()]+|github\.com\/[^\s<>()]+|behance\.net\/[^\s<>()]+|gitlab\.com\/[^\s<>()]+|medium\.com\/[^\s<>()]+|dribbble\.com\/[^\s<>()]+)\b/gi;
-  let d;
-  while ((d = domainPathRegex.exec(content)) !== null) add(d[0]);
-
-  return links;
-};
-
-const extractProfileLinksOnly = (text = "") =>
-  extractExternalLinks(text)
-    .filter((link) =>
-      /linkedin\.com|github\.com|behance\.net|portfolio|about\.me|linktr\.ee|gitlab\.com|medium\.com/i.test(
-        String(link || "")
-      )
-    )
-    .slice(0, 6);
-
-// A label-only line ("CONTACT", "Email:", "Get in touch") — a section heading
-// or field label with no actual data on it.
-const CONTACT_LABEL_LINE_RE =
-  /^(contact( (information|details|info|me))?|get in touch|reach me|e-?mail|phone|mobile|tel|address|location)\s*:?\s*$/i;
-
-// Bullet lines are body content (experience/projects), never contact info.
-const BULLET_LINE_RE = /^[-*•·▪◦]\s/;
-// Hard contact evidence: an email, URL, known profile domain, or phone number.
-const HARD_CONTACT_EVIDENCE_RE =
-  /@|https?:\/\/|www\.|linkedin\.com|github\.com|behance\.net|\+\d[\d\s().-]{7,}\d/i;
-// A labelled contact field ("Phone: …", "Email - …"). Bare keywords are NOT
-// enough — sentences like "…web and mobile clients" must not qualify.
-const CONTACT_LABEL_INLINE_RE = /\b(?:phone|mobile|tel|e-?mail|contact)\s*[:–-]/i;
-
-const extractContactLines = (text = "") => {
-  const lines = String(text || "")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const seen = new Set();
-  const output = [];
-
-  for (const line of lines.slice(0, 20)) {
-    if (CONTACT_LABEL_LINE_RE.test(line) || BULLET_LINE_RE.test(line)) continue;
-    if (HARD_CONTACT_EVIDENCE_RE.test(line) || CONTACT_LABEL_INLINE_RE.test(line)) {
-      const key = normalizeText(line);
-      if (!seen.has(key)) {
-        seen.add(key);
-        output.push(line);
-      }
-    }
-  }
-
-  return output.slice(0, 4);
-};
-
 const extractLikelyTitles = (resume = "") => {
   const titleRegex =
     /\b(engineer|developer|manager|coordinator|teacher|analyst|specialist|assistant|consultant|intern|lead|officer|executive|designer)\b/i;
@@ -209,131 +124,6 @@ const extractLikelyOrganizations = (resume = "") => {
     .map((line) => line.trim())
     .filter((line) => line.length > 3 && line.length < 120 && orgRegex.test(line))
     .slice(0, 20);
-};
-
-// Resume headers often put the job title on the same line as the name
-// ("Priya Deshpande | Full Stack Developer (MERN)"). Cut at the separator, and
-// as a fallback (separators can be lost in PDF text extraction) trim a
-// trailing job-title phrase recognized by its occupational keyword.
-const NAME_SEGMENT_SPLIT_RE = /\s*(?:\||·|•|—|–|,|\/|\t| {3,}| - )\s*/;
-const TRAILING_TITLE_RE =
-  /\s+(?:senior|junior|lead|principal|staff|full[ -]?stack|front[ -]?end|back[ -]?end|software|web|mobile|devops|cloud|engineer|developer|manager|analyst|designer|consultant|architect|scientist|specialist)\b[\s\S]*$/i;
-
-// Section headers that two-column PDFs often emit BEFORE the candidate's name
-// (the sidebar is extracted first, so the text can start with "CONTACT").
-const NAME_SECTION_HEADER_RE =
-  /^(contact(?:\s+(?:information|details|info|me))?|get in touch|summary|professional summary|profile|about(?:\s+me)?|objective|career objective|skills?|technical skills|core competencies|education|experience|work experience|professional experience|employment(?:\s+history)?|projects?|certifications?|licenses?|languages?|interests?|hobbies|references?|achievements?|awards?|publications?|volunteering|links?|portfolio|curriculum vitae|resume|cv)\s*:?\s*$/i;
-
-// "Ithaca, NY" — a City, ST location line, not a name.
-const LOCATION_LINE_RE = /,\s*[A-Z]{2}\.?$/;
-
-// Letter-spaced name headers ("D E E   N I T A O") — collapse single spaces
-// inside words, keeping 2+ space runs as word boundaries ("DEE NITAO").
-const collapseLetterSpacing = (line = "") => {
-  const tokens = line.trim().split(" ").filter(Boolean);
-  const singles = tokens.filter((t) => t.length === 1).length;
-  if (tokens.length < 4 || singles < tokens.length * 0.7) return line;
-  return line
-    .trim()
-    .split(/\s{2,}/)
-    .map((word) => word.replace(/ /g, ""))
-    .join(" ");
-};
-
-const cleanNameLine = (line = "") => {
-  const collapsed = collapseLetterSpacing(line);
-  const nameSegment = collapsed.split(NAME_SEGMENT_SPLIT_RE).filter(Boolean)[0] || collapsed;
-  let name = nameSegment.replace(/[^a-zA-Z.\s-]/g, "").trim();
-  // Restore word boundaries when the name header was extracted glued together
-  // (e.g. "AleenaMariamBenny" from a tightly-kerned PDF heading).
-  if (name && !/\s/.test(name) && /[a-z][A-Z]/.test(name)) {
-    name = name.replace(/([a-z])([A-Z])/g, "$1 $2").trim();
-  }
-  name = name.replace(TRAILING_TITLE_RE, "").trim() || name;
-  return name;
-};
-
-// A lone occupational word ("Developer", "Manager") — the headline title, not
-// part of a stacked name.
-const SINGLE_TITLE_WORD_RE =
-  /^(senior|junior|lead|principal|staff|freelance|software|web|mobile|devops|cloud|engineer|developer|manager|analyst|designer|consultant|architect|scientist|specialist|director|coordinator|intern|marketer|accountant|nurse|teacher|lawyer)$/i;
-
-const isPlausibleNameLine = (line = "") => {
-  if (NAME_SECTION_HEADER_RE.test(line)) return false;
-  if (/[@\d]|https?:\/\/|www\./i.test(line)) return false;
-  if (LOCATION_LINE_RE.test(line)) return false;
-  const cleaned = cleanNameLine(line);
-  if (cleaned.length < 2 || cleaned.length > 60) return false;
-  const words = cleaned.split(/\s+/).filter(Boolean);
-  return words.length >= 1 && words.length <= 5;
-};
-
-const extractCandidateName = (resume = "") => {
-  const lines = resume
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (!lines.length) return "";
-
-  // Usual case: the resume starts with the candidate's name.
-  if (isPlausibleNameLine(lines[0])) {
-    let name = cleanNameLine(lines[0]);
-    // Stacked name headers put each name word on its own line ("PRIYA" /
-    // "NAIR"). Absorb following single-word name-like lines; when the resume
-    // has an email, each absorbed word must appear in its local part.
-    if (name && !name.includes(" ")) {
-      const emailLocal = extractCandidateEmail(resume).split("@")[0].toLowerCase();
-      for (let i = 1; i < Math.min(lines.length, 4); i += 1) {
-        const line = lines[i];
-        if (!/^[A-Za-z][A-Za-z.'-]*$/.test(line)) break;
-        if (NAME_SECTION_HEADER_RE.test(line) || SINGLE_TITLE_WORD_RE.test(line)) break;
-        const word = line.toLowerCase().replace(/[^a-z]/g, "");
-        if (emailLocal && word.length >= 3 && !emailLocal.includes(word)) break;
-        name = `${name} ${line}`;
-        if (name.split(" ").length >= 4) break;
-      }
-    }
-    return name;
-  }
-
-  // Two-column/sidebar PDFs emit the sidebar first ("CONTACT", email, phone…)
-  // and the name header can land anywhere — often at the very end of the text.
-  // Resume emails are almost always derived from the name, so anchor on a
-  // name-like line that shares a token with the email local part.
-  const email = extractCandidateEmail(resume);
-  const emailTokens = email
-    .split("@")[0]
-    .toLowerCase()
-    .split(/[^a-z]+/)
-    .filter((token) => token.length >= 3);
-  if (emailTokens.length) {
-    for (const line of lines) {
-      if (!isPlausibleNameLine(line)) continue;
-      const lower = line.toLowerCase();
-      if (emailTokens.some((token) => lower.includes(token))) {
-        return cleanNameLine(line);
-      }
-    }
-  }
-
-  // Otherwise take the first plausible multi-word line near the top.
-  for (const line of lines.slice(0, 12)) {
-    if (isPlausibleNameLine(line) && cleanNameLine(line).includes(" ")) {
-      return cleanNameLine(line);
-    }
-  }
-
-  return cleanNameLine(lines[0]);
-};
-
-const extractCandidateEmail = (resume = "") => {
-  const m = String(resume || "").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
-  return m ? m[0].trim() : "";
-};
-
-const extractCandidatePhone = (resume = "") => {
-  const m = String(resume || "").match(/(?:\+?\d[\d\s().-]{7,}\d)/);
-  return m ? m[0].replace(/\s+/g, " ").trim() : "";
 };
 
 const stripCoverLetterFrame = (text = "") => {
@@ -920,82 +710,6 @@ const dropFabricatedExperience = (experience = [], resumeText = "") => {
   });
 };
 
-// Shaped like "City, Region" — alpha words split by one or two commas. Kept
-// strict so skill lists ("PHP, Laravel, MySQL, REST APIs") don't slip in.
-const LOCATION_SHAPE_RE = /^[A-Za-z][A-Za-z .'()-]*,\s*[A-Za-z][A-Za-z .'()-]*(,\s*[A-Za-z][A-Za-z .'()-]*)?$/;
-const TITLE_WORD_RE =
-  /\b(engineer|developer|manager|coordinator|teacher|analyst|specialist|assistant|consultant|intern|lead|officer|executive|designer|architect|scientist)\b/i;
-
-const isPlausibleContactLine = (l) => {
-  if (!l || /@/.test(l)) return false;
-  if (CONTACT_LABEL_LINE_RE.test(l)) return false; // bare heading like "CONTACT"
-  if (BULLET_LINE_RE.test(l) || l.length > 60) return false; // body bullet / sentence
-  if (/https?:\/\/|www\.|linkedin|github|behance|gitlab|medium|dribbble/i.test(l)) {
-    return false;
-  }
-  const digitCount = (l.match(/\d/g) || []).length;
-  if (digitCount >= 7) return false; // looks like a phone number
-  return /[a-zA-Z]/.test(l);
-};
-
-// Pick the location line out of the raw contact lines (not an email, link, or
-// phone number). Falls back to scanning the resume head for a "City, Region"
-// line sitting next to the email/phone — many resumes list the location bare,
-// so it never qualifies as a contact line by keyword.
-// A conversational/greeting line ("Hi, I'm Jake") — comma-shaped like a
-// location but never one.
-const GREETING_LINE_RE = /^(hi|hello|hey|greetings)\b|\bI['’]?m\b|\bI am\b/i;
-
-const extractContactLocation = (contactLines = [], resumeText = "") => {
-  const candidate = (contactLines || []).find((line) =>
-    isPlausibleContactLine(ensureString(line))
-  );
-  if (candidate) return ensureString(candidate);
-
-  const lines = String(resumeText || "")
-    .split("\n")
-    .map((line) => line.trim())
-    .slice(0, 20);
-  const anchorIndexes = lines
-    .map((line, index) =>
-      /@|\+?\d[\d\s().-]{7,}\d/.test(line) ? index : -1
-    )
-    .filter((index) => index >= 0);
-
-  // Single-row contact headers pack everything together
-  // ("email | +1 … | Denver, CO | site.me | linkedin.com/…"). Strip the hard
-  // contact tokens from the anchor line itself and look for a "City, Region"
-  // fragment in what remains. Runs FIRST: a fragment from the contact row
-  // itself is far more reliable than a shape-matched neighboring line.
-  for (const anchor of anchorIndexes) {
-    const stripped = lines[anchor]
-      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, " ")
-      .replace(/(?:https?:\/\/|www\.)\S+/gi, " ")
-      .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?/gi, " ") // bare domains/links
-      .replace(/\+?\d[\d\s().-]{7,}\d/g, " ");
-    const fragment = stripped.match(
-      /[A-Z][A-Za-z.'-]*(?: [A-Z][A-Za-z.'-]*)*,\s*[A-Z][A-Za-z.'-]*(?: [A-Z][A-Za-z.'-]*)*/
-    );
-    if (
-      fragment &&
-      fragment[0].length <= 60 &&
-      !TITLE_WORD_RE.test(fragment[0]) &&
-      !GREETING_LINE_RE.test(fragment[0])
-    ) {
-      return ensureString(fragment[0]);
-    }
-  }
-
-  // Fallback: a bare "City, Region" line sitting next to the email/phone.
-  const fallback = lines.find((line, index) => {
-    if (!anchorIndexes.some((anchor) => Math.abs(anchor - index) <= 2)) return false;
-    if (line.length > 60 || TITLE_WORD_RE.test(line)) return false;
-    if (GREETING_LINE_RE.test(line)) return false;
-    return LOCATION_SHAPE_RE.test(line) && isPlausibleContactLine(line);
-  });
-  return fallback ? ensureString(fallback) : "";
-};
-
 // --- Anti-fabrication grounding -------------------------------------------
 // A resume must never contain facts the candidate did not provide. We verify
 // model-produced factual records (degrees, certifications) against the ORIGINAL
@@ -1493,6 +1207,131 @@ const appendSelectedSkills = (skills = [], keywords = []) => {
     return list;
   }
   return [...list, `Additional Skills: ${additions}`];
+};
+
+// Whether a job-description keyword names a tool, technology or product
+// (React, AWS Lambda, Microsoft Office, D3.js) rather than a practice or
+// concept (code reviews, State management, Data entry). A tool the first pass
+// left out only needs listing in skills, which code can do; a concept has to
+// be worked into a bullet, which takes the model. Cautious on purpose: a
+// keyword this can't place as a tool stays with the model, as before.
+const NAME_SIGNAL_RE = /[0-9.+#/]|[a-z][A-Z]|^[A-Z]{2,}/;
+const NOT_A_TOOL_PHRASE_RE =
+  /\b(?:years?|experience|degree|diploma|bachelor'?s?|master'?s?|phd|certifi\w*)\b/i;
+const CONCEPT_ENDING_RE =
+  /(?:tion|sion|ment|ness|ship|ity|ance|ence|ing|ism|acy|omy|oriented|driven|focused|minded)$/i;
+const CONCEPT_NOUNS = new Set([
+  "analysis", "applications", "architecture", "behavior", "behaviour", "code",
+  "collaboration", "components", "concepts", "cycles", "design", "detail", "details",
+  "environment", "environments", "feedback", "frameworks", "fundamentals", "insights",
+  "interfaces", "knowledge", "libraries", "methodologies", "methods", "operations",
+  "patterns", "pipelines", "platforms", "practices", "principles", "processes",
+  "products", "relations", "research", "review", "reviews", "service", "services",
+  "skills", "software", "solutions", "standards", "strategy", "support", "systems",
+  "techniques", "technologies", "technology", "tools", "work", "workflows",
+]);
+const isToolKeyword = (keyword = "") => {
+  const words = String(keyword).trim().split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 4 || NOT_A_TOOL_PHRASE_RE.test(keyword)) return false;
+  // Every word reads as part of a name: capitalized, or marked as one
+  // ("node.js", "iOS", "C#"). A lowercase word makes it a phrase.
+  if (!words.every((word) => /^[A-Z0-9.#]/.test(word) || NAME_SIGNAL_RE.test(word))) {
+    return false;
+  }
+  const last = words[words.length - 1];
+  if (NAME_SIGNAL_RE.test(last)) return true;
+  return !CONCEPT_ENDING_RE.test(last) && !CONCEPT_NOUNS.has(last.toLowerCase());
+};
+
+// Skills categories by the kind of tool they hold, for placing a tool next to
+// its kind. Matched against the category's name, then the tool and its
+// variants.
+const SKILL_FAMILIES = [
+  {
+    category: /cloud|devops|infra|deploy|ops\b|ci\/?cd/i,
+    tool: /\b(?:aws|azure|gcp|google cloud|docker|kubernetes|k8s|terraform|ansible|jenkins|github actions|gitlab|circleci|helm|lambda|cloudfront|ec2|s3|codepipeline|vercel|netlify|heroku|nginx|linux)\b/i,
+  },
+  {
+    category: /test|qa\b|quality/i,
+    tool: /\b(?:jest|cypress|playwright|selenium|mocha|vitest|junit|pytest|testing library|postman|appium|cucumber)\b/i,
+  },
+  {
+    category: /data|database|storage|sql|analytics/i,
+    tool: /\b(?:sql|postgres\w*|mysql|mongo\w*|redis|dynamo\w*|oracle|snowflake|bigquery|databricks|elastic\w*|cassandra|sqlite|supabase|firebase|kafka|spark|hadoop|airflow|tableau|power bi|looker)\b/i,
+  },
+  {
+    category: /front|\bui\b|framework|librar|web/i,
+    tool: /\b(?:react|angular|vue|svelte|next\.?js|nuxt|redux|tailwind|bootstrap|jquery|webpack|vite|sass|storybook|d3\.?js|three\.?js)\b/i,
+  },
+  {
+    category: /back|server|api|framework/i,
+    tool: /\b(?:node\.?js|express|django|flask|fastapi|spring|rails|laravel|nestjs|graphql)\b|\.net\b/i,
+  },
+  {
+    category: /language/i,
+    tool: /^(?:javascript|typescript|python|java|c#|c\+\+|go|golang|rust|kotlin|swift|ruby|php|scala|html5?|css3?|bash|dart)$/i,
+  },
+  {
+    category: /design|ux|\bui\b/i,
+    tool: /\b(?:figma|sketch|adobe|photoshop|illustrator|invision|zeplin|canva)\b/i,
+  },
+];
+const GENERAL_TOOL_CATEGORY_RE = /tool|technolog|software|platform|stack/i;
+
+const skillTokens = (text = "") =>
+  String(text)
+    .toLowerCase()
+    .split(/[^a-z0-9+#]+/)
+    .filter((token) => token.length > 1 || /[+#]/.test(token));
+
+// Adds each tool keyword to the skills category it most likely belongs in:
+// one that already holds its kind (cloud, testing, data...), else one sharing
+// a word with it or its variants (AWS Lambda beside AWS), else a general
+// tools category, else a new "Tools" line. Lines it doesn't add to are kept
+// exactly as they were.
+const placeToolKeywords = (skills = [], keywords = [], termsFor = (keyword) => [keyword]) => {
+  const lines = Array.isArray(skills) ? skills.slice() : [];
+  if (!keywords.length) return lines;
+  // A flat list without categories just gets the tools appended.
+  if (!lines.some((line) => /^[^,]+:\s/.test(String(line)))) return [...lines, ...keywords];
+
+  const categories = lines.map((line) => parseSkillLine(line));
+  const added = new Set();
+  for (const keyword of keywords) {
+    const terms = termsFor(keyword);
+    const family = SKILL_FAMILIES.find((entry) => terms.some((term) => entry.tool.test(term)));
+    const wanted = new Set(terms.flatMap(skillTokens));
+    let best = -1;
+    let bestScore = 0;
+    categories.forEach((category, index) => {
+      if (!category) return;
+      const overlap = skillTokens([category.category, ...category.items].join(" ")).filter((token) =>
+        wanted.has(token)
+      ).length;
+      const score =
+        (family && family.category.test(category.category) ? 100 : 0) +
+        overlap * 10 +
+        (GENERAL_TOOL_CATEGORY_RE.test(category.category) ? 1 : 0);
+      if (score > bestScore) {
+        best = index;
+        bestScore = score;
+      }
+    });
+    if (best === -1) {
+      categories.push({ category: "Tools", items: [] });
+      lines.push("");
+      best = categories.length - 1;
+    }
+    categories[best].items.push(keyword);
+    added.add(best);
+  }
+  return lines
+    .map((line, index) =>
+      added.has(index)
+        ? `${categories[index].category}: ${dedupeSkillItems(categories[index].items).join(", ")}`
+        : line
+    )
+    .filter(Boolean);
 };
 
 const consolidateSkillCategories = (skills = []) => {
@@ -2210,6 +2049,16 @@ export async function POST(req) {
     // Kept so the ones carrying an estimated figure can be reported back.
     const metricsPoints = extractMetricsPoints(optimizedResumeRaw);
 
+    // Tools the first pass left out are listed in skills here, in code. The
+    // revision pass, a second full rewrite, then runs only when a concept is
+    // still missing, since that has to be worked into a bullet.
+    const toolsAddedInCode = missingForCareerChange.filter(
+      (keyword) =>
+        isToolKeyword(keyword) && !hasKeyword(resumeObjectToText(resumeData), keyword)
+    );
+    if (toolsAddedInCode.length) {
+      resumeData.skills = placeToolKeywords(resumeData.skills, toolsAddedInCode, termsFor);
+    }
     const pass1Text = resumeObjectToText(resumeData);
     const uncoveredAfterPass1 = missingForCareerChange.filter(
       (keyword) => !hasKeyword(pass1Text, keyword)
@@ -2260,6 +2109,13 @@ export async function POST(req) {
       });
       const revisedData = parseModelResumeObject(revised);
       if (revisedData) resumeData = revisedData;
+      // The rewrite may have dropped some of the tools added above.
+      const droppedTools = toolsAddedInCode.filter(
+        (keyword) => !hasKeyword(resumeObjectToText(resumeData), keyword)
+      );
+      if (droppedTools.length) {
+        resumeData.skills = placeToolKeywords(resumeData.skills, droppedTools, termsFor);
+      }
     }
 
     // Safety net: the model can collapse multiple roles into one (especially

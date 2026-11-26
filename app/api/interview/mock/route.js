@@ -9,13 +9,10 @@ import {
   hasKeywordData,
   interviewSetupMissing,
   interviewUpgradeRequired,
-  INTERVIEWER_NAME,
   isMissingSchemaError,
   jobKeywords,
   keywordDataMissing,
   loadOwnedJob,
-  MOCK_QUESTION_COUNT,
-  MOCK_SECTIONS,
   MOCK_SYSTEM,
   normalizeMockQuestions,
   parseModelJson,
@@ -23,7 +20,8 @@ import {
   transcriptionVocabulary,
   trialMockInterviewsUsed,
 } from "@/lib/server/interview";
-import { MOCK_ATTEMPTS_PER_JOB } from "@/lib/interview-config";
+import { MOCK_ATTEMPTS_PER_JOB, MOCK_QUESTION_COUNT, MOCK_SECTIONS } from "@/lib/interview-config";
+import { INTERVIEWER_NAME } from "@/lib/interview-voice";
 import { getRequestCountry } from "@/lib/server/pricing-region";
 import {
   chatCompletion,

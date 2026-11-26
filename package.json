@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "seo:check": "node scripts/seo-check.mjs"
+    "seo:check": "node scripts/seo-check.mjs",
+    "voice:record": "node scripts/record-interview-voice.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai": "^1.3.23",
