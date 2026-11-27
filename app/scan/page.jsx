@@ -488,7 +488,9 @@ const DashboardPageContent = () => {
 
         {/* Bottom padding = tab bar height + home indicator, so the last control
             in any section is never trapped underneath the bar. */}
-        <main className="flex-1 overflow-y-auto px-4 pt-6 pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:px-10 lg:pb-10">
+        {/* The --app-bottom-* variables lift any section's bottom action bar
+            (.app-action-bar) above the tab bar on phones. */}
+        <main className="flex-1 overflow-y-auto px-4 pt-6 pb-[calc(4.5rem+env(safe-area-inset-bottom))] [--app-bottom-inset:calc(4.5rem+env(safe-area-inset-bottom))] [--app-bottom-safe:0px] lg:px-10 lg:pb-10 lg:[--app-bottom-inset:0px]">
           {renderSection()}
         </main>
       </div>

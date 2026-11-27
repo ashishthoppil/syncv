@@ -103,7 +103,7 @@ export const ResumeReadyScreen = ({
           {editingStep ? (
             <>
               <header className="shrink-0 border-b border-slate-200 bg-white px-5 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] sm:px-8">
-                <div className="mx-auto max-w-3xl">
+                <div className="mx-auto max-w-5xl">
                   <Dialog.Title className="text-lg font-semibold text-slate-900 sm:text-xl">
                     Edit your resume
                   </Dialog.Title>
@@ -113,7 +113,7 @@ export const ResumeReadyScreen = ({
                   </p>
                 </div>
               </header>
-              <div className="touch-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:px-8 sm:pt-8">
+              <div className="touch-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:px-8 sm:pt-8">
                 <BaseResumeWizard
                   user={user}
                   initialDraft={draft}

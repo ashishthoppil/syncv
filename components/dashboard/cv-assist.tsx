@@ -177,7 +177,9 @@ export const useAssist = (access: FieldAccess, initial: AssistHistory = {}) => {
 
 export type Assist = ReturnType<typeof useAssist>;
 
-// Sits in the bottom-right corner of the field's textarea, inside its pb-10.
+// Sits in the bottom-right corner of the field's textarea, inside its
+// md:pb-10. On phones it goes under the field instead, with bigger buttons:
+// a long text scrolls inside the box there, and would run beneath them.
 export const AssistButtons = ({
   assist,
   field,
@@ -200,13 +202,13 @@ export const AssistButtons = ({
   const canUndo = state?.phase === "applied" && state.previous !== null;
 
   return (
-    <div className="absolute bottom-4 right-2 flex items-center gap-1.5">
+    <div className="mt-2 flex items-center justify-end gap-1.5 md:absolute md:bottom-3.5 md:right-2.5 md:mt-0">
       {canUndo ? (
         <button
           type="button"
           onClick={() => assist.undo(field)}
           title="Put back the text you had before"
-          className="inline-flex h-6 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50"
+          className="inline-flex h-9 items-center gap-1 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50 md:h-7 md:px-3"
         >
           <Undo2 className="h-3.5 w-3.5" />
           Undo
@@ -218,7 +220,7 @@ export const AssistButtons = ({
         disabled={Boolean(state)}
         title={spent ? "This can only be used once" : undefined}
         className={cn(
-          "inline-flex h-6 items-center gap-1 rounded-md px-2.5 text-xs font-medium",
+          "inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium shadow-sm transition-colors md:h-7 md:px-3",
           spent
             ? "cursor-not-allowed bg-slate-100 text-slate-500"
             : "bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-60"

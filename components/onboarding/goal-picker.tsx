@@ -13,6 +13,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  choiceCardClass,
+  choiceCheckClass,
+  choiceIconClass,
+  choiceTickClass,
+} from "@/components/onboarding/choice-styles";
 
 /**
  * The first question after registering: what the user needs help with, one
@@ -102,33 +108,18 @@ export const GoalPicker = ({
     <form onSubmit={handleSubmit}>
       <fieldset disabled={busy}>
         <legend className="sr-only">Choose your goals</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
           {ONBOARDING_GOALS.map(({ id, title, description, icon: Icon }) => {
             const checked = selected.includes(id);
             return (
-              <label
-                key={id}
-                className={cn(
-                  "relative flex cursor-pointer items-start gap-3.5 rounded-2xl border bg-white p-4 text-left shadow-sm transition-[border-color,box-shadow,background-color] sm:p-5",
-                  "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-slate-900/30 has-[:focus-visible]:ring-offset-2",
-                  checked
-                    ? "border-slate-900 shadow-md ring-1 ring-slate-900"
-                    : "border-slate-200 hover:border-slate-300 hover:shadow"
-                )}
-              >
+              <label key={id} className={cn(choiceCardClass(checked), "items-start gap-4 p-4 sm:p-5")}>
                 <input
                   type="checkbox"
                   className="sr-only"
                   checked={checked}
                   onChange={() => toggle(id)}
                 />
-                <span
-                  aria-hidden
-                  className={cn(
-                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors",
-                    checked ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"
-                  )}
-                >
+                <span aria-hidden className={cn(choiceIconClass(checked), "h-11 w-11")}>
                   <Icon className="h-5 w-5" />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -139,16 +130,8 @@ export const GoalPicker = ({
                     {description}
                   </span>
                 </span>
-                <span
-                  aria-hidden
-                  className={cn(
-                    "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors",
-                    checked
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-300 bg-white"
-                  )}
-                >
-                  {checked ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : null}
+                <span aria-hidden className={cn(choiceTickClass(checked, "square"), "mt-0.5")}>
+                  {checked ? <Check className={cn("h-3.5 w-3.5", choiceCheckClass)} strokeWidth={3} /> : null}
                 </span>
               </label>
             );
@@ -156,8 +139,9 @@ export const GoalPicker = ({
         </div>
       </fieldset>
 
-      <div className="mt-8 flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p aria-live="polite" className="text-center text-sm text-slate-500 sm:text-left">
+      {/* Pinned to the bottom on phones, so Continue is always in reach. */}
+      <div className="mt-8 flex flex-col-reverse items-stretch gap-3 max-sm:app-action-bar sm:flex-row sm:items-center sm:justify-between">
+        <p aria-live="polite" className="text-center text-sm text-slate-500 max-sm:sr-only sm:text-left">
           {selected.length ? "Next: the field you work in." : "Pick at least one to continue."}
         </p>
         <Button

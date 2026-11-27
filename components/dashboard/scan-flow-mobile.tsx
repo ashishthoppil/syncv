@@ -66,6 +66,7 @@ import type { ResumeEditorSection } from "@/components/dashboard/resume-editor";
 import { TemplateThumbnail } from "@/components/dashboard/template-picker";
 import { useProductTour } from "@/components/onboarding/product-tour";
 import { DOC_FORMATS, type DocFormat } from "@/components/dashboard/download-format-menu";
+import { SectionCardLayout } from "@/components/dashboard/resume-form";
 
 /**
  * The scan → optimize flow for phones, one step per screen:
@@ -2803,7 +2804,13 @@ export const MobileScanFlow = ({
           }
           onBack={openSection ? () => setEditorSection(null) : undefined}
           bodyClassName={
-            openSection || !preview.editorHasSections ? "bg-slate-50 px-3 pt-3" : undefined
+            // One section: its fields straight on the sheet, which already
+            // says which section it is.
+            openSection
+              ? "bg-white px-4 pt-4"
+              : !preview.editorHasSections
+                ? "bg-slate-50 px-3 pt-3"
+                : undefined
           }
           footer={
             openSection || !preview.editorHasSections ? (
@@ -2829,7 +2836,9 @@ export const MobileScanFlow = ({
           {!preview.editorHasSections ? (
             preview.renderEditor(undefined, showEditorNotice)
           ) : openSection ? (
-            preview.renderEditor(openSection.key, showEditorNotice)
+            <SectionCardLayout.Provider value="bare">
+              {preview.renderEditor(openSection.key, showEditorNotice)}
+            </SectionCardLayout.Provider>
           ) : (
             <ul className="space-y-2">
               {EDITOR_SECTIONS.map(({ key, title, detail, icon: Icon }) => (

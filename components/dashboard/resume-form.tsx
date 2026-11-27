@@ -8,6 +8,8 @@
 // Keeping the inputs here means the three surfaces never drift apart.
 
 import {
+  createContext,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -198,10 +200,18 @@ export const emptyBaseResumeDraft = (): BaseResumeDraft => ({
 
 // ---- Shared style + helpers ------------------------------------------------
 
-export const labelClass =
-  "block text-[11px] font-semibold uppercase tracking-wide text-slate-500";
+// Labels in sentence case, fields large and rounded with the brand colour on
+// focus. Shared by the step-by-step editor, the Resumes editor and Help.
+export const labelClass = "block text-[13px] font-medium text-slate-700";
+// Taller on phones (py-2.5, about 44px) so every field is a comfortable tap.
 export const inputClass =
-  "w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10";
+  "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[border-color,box-shadow] placeholder:text-slate-400 hover:border-slate-300 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10 md:py-2";
+
+/** One repeating entry in a section: a role, a qualification, a project. */
+export const entryClass = "rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 sm:p-5";
+
+export const removeButtonClass =
+  "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-200 md:h-8 md:w-8";
 
 export const splitLines = (value: string) =>
   value
@@ -210,6 +220,14 @@ export const splitLines = (value: string) =>
     .filter(Boolean);
 
 const joinLines = (values: string[] = []) => values.join("\n");
+
+/**
+ * How SectionCard draws itself: "card", a framed card with its own heading
+ * (the default), or "bare", just its contents, inside a panel that already
+ * says which section it is: the step-by-step editor's step, the Resumes
+ * editor's tab. Bare saves a box inside a box.
+ */
+export const SectionCardLayout = createContext<"card" | "bare">("card");
 
 // SectionCard is module-scope so it keeps a stable identity across renders —
 // otherwise every keystroke would remount the inputs and steal focus.
@@ -223,21 +241,65 @@ export const SectionCard = ({
   title: string;
   action?: ReactNode;
   children: ReactNode;
-}) => (
-  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-    <div className="mb-3 flex items-center justify-between gap-3 border-b border-slate-100 pb-2.5">
-      <div className="flex items-center gap-2">
-        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-900/5 text-slate-700">
-          <Icon className="h-4 w-4" />
-        </span>
-        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
+}) => {
+  const layout = useContext(SectionCardLayout);
+  if (layout === "bare") {
+    return (
+      <div>
+        {action ? <div className="mb-4 flex justify-end">{action}</div> : null}
+        {children}
       </div>
-      {action}
+    );
+  }
+  return (
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_-20px_rgba(15,23,42,0.22)] sm:p-6">
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand/10 text-brand">
+            <Icon className="h-[18px] w-[18px]" />
+          </span>
+          <h3 className="text-[15px] font-semibold tracking-tight text-slate-900">{title}</h3>
+        </div>
+        {action}
+      </div>
+      {children}
     </div>
-    {children}
+  );
+};
+
+/** The heading row of one entry: its number, what it is, and Remove. */
+export const EntryHeader = ({
+  number,
+  title,
+  subtitle,
+  removeLabel,
+  onRemove,
+}: {
+  number: number;
+  title: string;
+  subtitle?: string;
+  removeLabel: string;
+  onRemove?: () => void;
+}) => (
+  <div className="flex items-center justify-between gap-3">
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 text-[11px] font-semibold tabular-nums text-white">
+        {number}
+      </span>
+      <span className="truncate text-sm font-semibold text-slate-900">{title}</span>
+      {subtitle ? (
+        <span className="hidden min-w-0 truncate text-sm text-slate-500 sm:inline">{subtitle}</span>
+      ) : null}
+    </div>
+    {onRemove ? (
+      <button type="button" aria-label={removeLabel} className={removeButtonClass} onClick={onRemove}>
+        <Trash2 className="h-4 w-4" />
+      </button>
+    ) : null}
   </div>
 );
 
+/** Below a section's entries: a dashed, full-width "+ Add …". */
 export const AddEntryButton = ({
   label,
   onClick,
@@ -245,14 +307,14 @@ export const AddEntryButton = ({
   label: string;
   onClick: () => void;
 }) => (
-  <Button
+  <button
     type="button"
-    variant="outline"
-    className="h-7 rounded-md px-2 text-xs"
     onClick={onClick}
+    className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-200 px-4 py-3 text-sm font-medium text-slate-600 transition-colors hover:border-brand/40 hover:bg-brand/[0.03] hover:text-brand focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/10"
   >
-    <Plus className="mr-1 h-3.5 w-3.5" /> {label}
-  </Button>
+    <Plus className="h-4 w-4" />
+    {label}
+  </button>
 );
 
 const callAssist = async (payload: Record<string, unknown>) => {
@@ -740,8 +802,12 @@ export const useResumePhotoField = (
 };
 
 const PhotoField = ({ photo }: { photo: ResumePhotoField }) => (
-  <div className="mb-3 flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50/60 p-2.5">
-    <div className="flex h-[70px] w-14 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white text-slate-300">
+  <div className="mb-6 flex items-center gap-4 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4">
+    <div
+      className={`flex h-[72px] w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white text-slate-300 ${
+        photo.url ? "shadow-sm ring-1 ring-slate-200" : "border-2 border-dashed border-slate-200"
+      }`}
+    >
       {photo.uploading ? (
         <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
       ) : photo.url ? (
@@ -752,16 +818,16 @@ const PhotoField = ({ photo }: { photo: ResumePhotoField }) => (
       )}
     </div>
     <div className="min-w-0 flex-1">
-      <p className="text-xs font-semibold text-slate-700">
+      <p className="text-sm font-semibold text-slate-800">
         Photo <span className="font-normal text-slate-500">(optional)</span>
       </p>
-      <p className="text-[11px] leading-snug text-slate-500">
+      <p className="mt-0.5 text-xs leading-relaxed text-slate-500">
         Shown only on templates that use one: Europass, Middle East and Portrait. The US,
         UK and Australian templates never show it.
       </p>
-      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
         <label
-          className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-50 focus-within:ring-2 focus-within:ring-slate-900/20 ${
+          className={`relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-within:ring-4 focus-within:ring-brand/10 md:h-8 ${
             photo.uploading ? "pointer-events-none opacity-60" : ""
           }`}
         >
@@ -784,7 +850,7 @@ const PhotoField = ({ photo }: { photo: ResumePhotoField }) => (
           <Button
             type="button"
             variant="ghost"
-            className="h-7 rounded-md px-2 text-xs text-slate-600"
+            className="h-9 rounded-full px-3 text-xs text-slate-600 md:h-8"
             onClick={photo.onRemove}
           >
             Remove
@@ -815,8 +881,9 @@ export const PersonalDetailsCard = ({
   return (
     <SectionCard icon={User} title="Personal details">
       {photo ? <PhotoField photo={photo} /> : null}
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="space-y-1">
+      {/* One column on phones: two would cut an email or link off mid-word. */}
+      <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
           <span className={labelClass}>Full name</span>
           <input
             className={inputClass}
@@ -825,7 +892,7 @@ export const PersonalDetailsCard = ({
             placeholder="Jane Doe"
           />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <span className={labelClass}>Professional title</span>
           <input
             className={inputClass}
@@ -834,7 +901,7 @@ export const PersonalDetailsCard = ({
             placeholder="Project Coordinator"
           />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <span className={labelClass}>
             Experience (years) <span className="text-red-500">*</span>
           </span>
@@ -846,7 +913,7 @@ export const PersonalDetailsCard = ({
             placeholder="3"
           />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <span className={labelClass}>Location</span>
           <input
             className={inputClass}
@@ -855,7 +922,7 @@ export const PersonalDetailsCard = ({
             placeholder="City, Country"
           />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <span className={labelClass}>Email</span>
           <input
             className={inputClass}
@@ -864,7 +931,7 @@ export const PersonalDetailsCard = ({
             placeholder="jane@email.com"
           />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <span className={labelClass}>Phone</span>
           <input
             className={inputClass}
@@ -874,14 +941,14 @@ export const PersonalDetailsCard = ({
           />
         </div>
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-2.5">
+      <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
         {LINK_FIELDS.map(({ key, label, placeholder, Icon }) => (
-          <div key={key} className="space-y-1">
+          <div key={key} className="space-y-1.5">
             <span className={labelClass}>{label}</span>
             <div className="relative">
-              <Icon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Icon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
-                className={`${inputClass} pl-8`}
+                className={`${inputClass} pl-10`}
                 value={draft.links[key]}
                 onChange={(event) =>
                   update({ links: { ...draft.links, [key]: event.target.value } })
@@ -892,16 +959,16 @@ export const PersonalDetailsCard = ({
           </div>
         ))}
       </div>
-      <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/60">
+      <div className="mt-5 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/60">
         <button
           type="button"
           onClick={() => setShowRegional((open) => !open)}
           aria-expanded={showRegional}
-          className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left"
+          className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-slate-100/60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-brand/10"
         >
           <span>
-            <span className="block text-xs font-semibold text-slate-700">Regional details</span>
-            <span className="block text-[11px] text-slate-500">
+            <span className="block text-sm font-semibold text-slate-800">Regional details</span>
+            <span className="mt-0.5 block text-xs text-slate-500">
               Optional — shown only on templates whose region expects them
             </span>
           </span>
@@ -912,10 +979,10 @@ export const PersonalDetailsCard = ({
           />
         </button>
         {showRegional ? (
-          <div className="border-t border-slate-200 px-3 pb-3 pt-2.5">
-            <div className="grid grid-cols-2 gap-2.5">
+          <div className="border-t border-slate-200/80 px-4 pb-4 pt-4 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
+            <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
               {PERSONAL_DETAIL_FIELDS.map(({ key, label, placeholder }) => (
-                <div key={key} className="space-y-1">
+                <div key={key} className="space-y-1.5">
                   <span className={labelClass}>{label}</span>
                   <input
                     className={inputClass}
@@ -928,7 +995,7 @@ export const PersonalDetailsCard = ({
                 </div>
               ))}
             </div>
-            <p className="mt-2.5 text-[11px] leading-snug text-slate-500">
+            <p className="mt-3.5 text-xs leading-relaxed text-slate-500">
               Each template shows only what employers in that region expect. The US, UK
               and Australian templates never show your date of birth, nationality, gender
               or marital status.
@@ -1005,7 +1072,8 @@ export const SkillsCard = ({
     <SectionCard icon={Wrench} title="Skills">
       <div className="relative">
         <input
-          className={`${inputClass} pr-9`}
+          aria-label="Add a skill"
+          className={`${inputClass} pr-[4.5rem]`}
           value={skillInput}
           onChange={(event) => setSkillInput(event.target.value)}
           onKeyDown={(event) => {
@@ -1016,30 +1084,36 @@ export const SkillsCard = ({
           }}
           placeholder="Type a skill and press Enter (e.g. React) — we'll categorize it"
         />
-        {categorizing ? (
-          <Loader2 className="absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />
-        ) : (
-          <Plus className="absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300" />
-        )}
+        {/* Enter adds too; this is for phones, whose keyboards may not
+            show Enter, and for anyone who'd rather click. */}
+        <button
+          type="button"
+          onClick={handleAddSkill}
+          disabled={categorizing || !skillInput.trim()}
+          className="absolute right-1.5 top-1/2 inline-flex h-8 -translate-y-1/2 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white transition-opacity hover:bg-slate-800 disabled:opacity-30 md:h-7"
+        >
+          {categorizing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+          Add
+        </button>
       </div>
       {value.length > 0 ? (
-        <div className="mt-3 space-y-2.5">
+        <div className="mt-5 space-y-4">
           {value.map((category, index) => (
             <div key={`${category.category}-${index}`}>
-              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              <p className="mb-2 text-[13px] font-medium text-slate-500">
                 {category.category}
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {category.items.map((skill) => (
                   <span
                     key={skill}
-                    className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-1 pl-2.5 pr-1 text-xs text-slate-700"
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white py-1 pl-3 pr-1 text-[13px] text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none"
                   >
                     {skill}
                     <button
                       type="button"
                       aria-label={`Remove ${skill}`}
-                      className="flex h-4 w-4 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 md:h-5 md:w-5"
                       onClick={() => removeSkill(category.category, skill)}
                     >
                       <X className="h-3 w-3" />
@@ -1051,7 +1125,7 @@ export const SkillsCard = ({
           ))}
         </div>
       ) : (
-        <p className="mt-2 text-xs text-slate-400">
+        <p className="mt-4 rounded-2xl bg-slate-50 px-4 py-3.5 text-sm text-slate-500">
           No skills yet. Add them one at a time — each is sorted into a category.
         </p>
       )}
@@ -1110,7 +1184,7 @@ export const SummaryCard = ({
     <SectionCard icon={FileText} title="Summary">
       <div className="relative">
         <textarea
-          className={`${inputClass} min-h-[110px] resize-y pb-10 leading-relaxed`}
+          className={`${inputClass} min-h-[110px] resize-y leading-relaxed md:pb-12`}
           value={draft.summary}
           readOnly={assist.pending(SUMMARY_KEY)}
           onChange={(event) => update({ summary: event.target.value })}
@@ -1185,18 +1259,17 @@ export const ExperienceCard = ({
     <SectionCard
       icon={Briefcase}
       title="Experience"
-      action={<AddEntryButton label="Add role" onClick={addEntry} />}
     >
-      <div className="space-y-3">
+      <div className="space-y-4">
         {value.map((entry, index) => (
-          <div key={index} className="flex gap-2">
+          <div key={index} className="flex gap-2.5">
             {/* Order on the page is order on the resume: up and down to rearrange. */}
             {value.length > 1 ? (
-              <div className="flex shrink-0 flex-col gap-1 pt-2.5">
+              <div className="flex shrink-0 flex-col gap-1.5 pt-3.5">
                 <button
                   type="button"
                   aria-label={`Move experience ${index + 1} up`}
-                  className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 shadow-sm transition-colors hover:border-slate-300 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-30"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition-colors hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/10 disabled:pointer-events-none disabled:opacity-30 md:h-8 md:w-8"
                   onClick={() => moveEntry(index, -1)}
                   disabled={index === 0}
                 >
@@ -1205,7 +1278,7 @@ export const ExperienceCard = ({
                 <button
                   type="button"
                   aria-label={`Move experience ${index + 1} down`}
-                  className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 shadow-sm transition-colors hover:border-slate-300 hover:text-slate-900 disabled:pointer-events-none disabled:opacity-30"
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 shadow-sm transition-colors hover:border-slate-300 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/10 disabled:pointer-events-none disabled:opacity-30 md:h-8 md:w-8"
                   onClick={() => moveEntry(index, 1)}
                   disabled={index === value.length - 1}
                 >
@@ -1213,24 +1286,16 @@ export const ExperienceCard = ({
                 </button>
               </div>
             ) : null}
-            <div className="min-w-0 flex-1 space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700">
-                  Experience {index + 1}
-                </span>
-                {value.length > 1 ? (
-                  <button
-                    type="button"
-                    aria-label="Remove role"
-                    className="rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                    onClick={() => removeEntry(index)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                ) : null}
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
+            <div className={`min-w-0 flex-1 space-y-4 ${entryClass}`}>
+              <EntryHeader
+                number={index + 1}
+                title={entry.designation.trim() || "New role"}
+                subtitle={entry.company.trim() ? `at ${entry.company.trim()}` : undefined}
+                removeLabel="Remove role"
+                onRemove={value.length > 1 ? () => removeEntry(index) : undefined}
+              />
+              <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
                   <span className={labelClass}>Designation</span>
                   <input
                     className={inputClass}
@@ -1240,7 +1305,7 @@ export const ExperienceCard = ({
                     }
                   />
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <span className={labelClass}>Company</span>
                   <input
                     className={inputClass}
@@ -1249,13 +1314,13 @@ export const ExperienceCard = ({
                   />
                 </div>
                 <DurationPicker
-                  className="col-span-2"
+                  className="sm:col-span-2"
                   value={entry.duration}
                   onChange={(duration) => updateEntry(index, { duration })}
                   labelClass={labelClass}
                   triggerClass={inputClass}
                 />
-                <div className="col-span-2 space-y-1">
+                <div className="space-y-1.5 sm:col-span-2">
                   <span className={labelClass}>Location</span>
                   <input
                     className={inputClass}
@@ -1264,13 +1329,13 @@ export const ExperienceCard = ({
                   />
                 </div>
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <span className={labelClass}>
                   What did you do at this company? (add at least 2-3 lines)
                 </span>
                 <div className="relative">
                   <textarea
-                    className={`${inputClass} min-h-[96px] resize-y pb-10 leading-relaxed`}
+                    className={`${inputClass} min-h-[96px] resize-y leading-relaxed md:pb-12`}
                     value={entry.text}
                     readOnly={assist.pending(assistKey("experience", index))}
                     onChange={(event) => updateEntry(index, { text: event.target.value })}
@@ -1290,6 +1355,7 @@ export const ExperienceCard = ({
           </div>
         ))}
       </div>
+      <AddEntryButton label="Add role" onClick={addEntry} />
     </SectionCard>
   );
 };
@@ -1341,17 +1407,19 @@ export const ProjectsCard = ({
     <SectionCard
       icon={FolderGit2}
       title="Projects"
-      action={<AddEntryButton label="Add project" onClick={addEntry} />}
     >
-      <div className="space-y-3">
+      <div className="space-y-4">
         {value.map((entry, index) => (
-          <div
-            key={index}
-            className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="grid flex-1 grid-cols-2 gap-2">
-                <div className="space-y-1">
+          <div key={index} className={`space-y-4 ${entryClass}`}>
+            <EntryHeader
+              number={index + 1}
+              title={entry.name.trim() || "New project"}
+              removeLabel="Remove project"
+              onRemove={value.length > 1 ? () => removeEntry(index) : undefined}
+            />
+            <div>
+              <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
                   <span className={labelClass}>Project name</span>
                   <input
                     className={inputClass}
@@ -1360,7 +1428,7 @@ export const ProjectsCard = ({
                     placeholder="Portfolio website"
                   />
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <span className={labelClass}>Link</span>
                   <input
                     className={inputClass}
@@ -1370,24 +1438,14 @@ export const ProjectsCard = ({
                   />
                 </div>
               </div>
-              {value.length > 1 ? (
-                <button
-                  type="button"
-                  aria-label="Remove project"
-                  className="mt-5 rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                  onClick={() => removeEntry(index)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              ) : null}
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <span className={labelClass}>
                 What was this project about? (add at least 2-3 lines)
               </span>
               <div className="relative">
                 <textarea
-                  className={`${inputClass} min-h-[96px] resize-y pb-10 leading-relaxed`}
+                  className={`${inputClass} min-h-[96px] resize-y leading-relaxed md:pb-12`}
                   value={entry.text}
                   readOnly={assist.pending(assistKey("project", index))}
                   onChange={(event) => updateEntry(index, { text: event.target.value })}
@@ -1406,6 +1464,7 @@ export const ProjectsCard = ({
           </div>
         ))}
       </div>
+      <AddEntryButton label="Add project" onClick={addEntry} />
     </SectionCard>
   );
 };
@@ -1426,17 +1485,20 @@ export const EducationCard = ({
     <SectionCard
       icon={GraduationCap}
       title="Education"
-      action={<AddEntryButton label="Add education" onClick={addEntry} />}
     >
-      <div className="space-y-3">
+      <div className="space-y-4">
         {value.map((entry, index) => (
-          <div
-            key={index}
-            className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="grid flex-1 grid-cols-2 gap-2">
-                <div className="space-y-1">
+          <div key={index} className={`space-y-4 ${entryClass}`}>
+            <EntryHeader
+              number={index + 1}
+              title={entry.qualification.trim() || "New qualification"}
+              subtitle={entry.institution.trim() ? `at ${entry.institution.trim()}` : undefined}
+              removeLabel="Remove education"
+              onRemove={value.length > 1 ? () => removeEntry(index) : undefined}
+            />
+            <div>
+              <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
                   <span className={labelClass}>Qualification</span>
                   <input
                     className={inputClass}
@@ -1446,7 +1508,7 @@ export const EducationCard = ({
                     }
                   />
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <span className={labelClass}>Institution</span>
                   <input
                     className={inputClass}
@@ -1457,13 +1519,13 @@ export const EducationCard = ({
                   />
                 </div>
                 <DurationPicker
-                  className="col-span-2"
+                  className="sm:col-span-2"
                   value={entry.duration}
                   onChange={(duration) => updateEntry(index, { duration })}
                   labelClass={labelClass}
                   triggerClass={inputClass}
                 />
-                <div className="col-span-2 space-y-1">
+                <div className="space-y-1.5 sm:col-span-2">
                   <span className={labelClass}>Location</span>
                   <input
                     className={inputClass}
@@ -1472,18 +1534,8 @@ export const EducationCard = ({
                   />
                 </div>
               </div>
-              {value.length > 1 ? (
-                <button
-                  type="button"
-                  aria-label="Remove education"
-                  className="mt-5 rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                  onClick={() => removeEntry(index)}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              ) : null}
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <span className={labelClass}>Details (optional — one per line)</span>
               <textarea
                 className={`${inputClass} min-h-[64px] resize-y leading-relaxed`}
@@ -1495,6 +1547,7 @@ export const EducationCard = ({
           </div>
         ))}
       </div>
+      <AddEntryButton label="Add education" onClick={addEntry} />
     </SectionCard>
   );
 };
@@ -1515,13 +1568,12 @@ export const CertificationsCard = ({
     <SectionCard
       icon={Award}
       title="Certifications"
-      action={<AddEntryButton label="Add certification" onClick={addEntry} />}
     >
-      <div className="space-y-2.5">
+      <div className="space-y-4">
         {value.map((entry, index) => (
-          <div key={index} className="flex items-end gap-2">
-            <div className="grid flex-1 grid-cols-2 gap-2">
-              <div className="space-y-1">
+          <div key={index} className="flex items-end gap-2.5">
+            <div className="grid flex-1 grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
                 <span className={labelClass}>Title</span>
                 <input
                   className={inputClass}
@@ -1530,7 +1582,7 @@ export const CertificationsCard = ({
                   placeholder="Google Project Management"
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <span className={labelClass}>Link</span>
                 <input
                   className={inputClass}
@@ -1544,7 +1596,7 @@ export const CertificationsCard = ({
               <button
                 type="button"
                 aria-label="Remove certification"
-                className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                className={removeButtonClass}
                 onClick={() => removeEntry(index)}
               >
                 <Trash2 className="h-4 w-4" />
@@ -1553,6 +1605,7 @@ export const CertificationsCard = ({
           </div>
         ))}
       </div>
+      <AddEntryButton label="Add certification" onClick={addEntry} />
     </SectionCard>
   );
 };
@@ -1573,11 +1626,10 @@ export const LanguagesCard = ({
     <SectionCard
       icon={LanguagesIcon}
       title="Languages"
-      action={<AddEntryButton label="Add language" onClick={addEntry} />}
     >
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {value.map((language, index) => (
-          <div key={index} className="flex items-center gap-1.5">
+          <div key={index} className="flex items-center gap-2">
             <input
               className={inputClass}
               value={language}
@@ -1588,7 +1640,7 @@ export const LanguagesCard = ({
               <button
                 type="button"
                 aria-label="Remove language"
-                className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                className={removeButtonClass}
                 onClick={() => removeEntry(index)}
               >
                 <Trash2 className="h-4 w-4" />
@@ -1597,6 +1649,7 @@ export const LanguagesCard = ({
           </div>
         ))}
       </div>
+      <AddEntryButton label="Add language" onClick={addEntry} />
     </SectionCard>
   );
 };
@@ -1618,22 +1671,18 @@ export const AdditionalSectionsCard = ({
     <SectionCard
       icon={FileText}
       title="Additional sections"
-      action={<AddEntryButton label="Add section" onClick={addEntry} />}
     >
       {value.length === 0 ? (
-        <p className="text-xs text-slate-400">
+        <p className="rounded-2xl bg-slate-50 px-4 py-3.5 text-sm leading-relaxed text-slate-500">
           Extra sections found in your resume (awards, publications, volunteering…) appear
           here. You can rename each section title and edit its contents.
         </p>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-4">
           {value.map((entry, index) => (
-            <div
-              key={index}
-              className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-            >
+            <div key={index} className={`space-y-4 ${entryClass}`}>
               <div className="flex items-end gap-2">
-                <div className="flex-1 space-y-1">
+                <div className="flex-1 space-y-1.5">
                   <span className={labelClass}>Section title</span>
                   <input
                     className={inputClass}
@@ -1645,13 +1694,13 @@ export const AdditionalSectionsCard = ({
                 <button
                   type="button"
                   aria-label="Remove section"
-                  className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                  className={removeButtonClass}
                   onClick={() => removeEntry(index)}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <span className={labelClass}>Items (one per line)</span>
                 <textarea
                   className={`${inputClass} min-h-[72px] resize-y leading-relaxed`}
@@ -1664,6 +1713,7 @@ export const AdditionalSectionsCard = ({
           ))}
         </div>
       )}
+      <AddEntryButton label="Add section" onClick={addEntry} />
     </SectionCard>
   );
 };

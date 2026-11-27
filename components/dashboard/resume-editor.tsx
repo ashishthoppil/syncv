@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type MutableRefObject,
-  type ReactNode,
 } from "react";
 import { toast } from "react-toastify";
 import {
@@ -26,7 +25,15 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import {
+  AddEntryButton,
+  EntryHeader,
+  SectionCard,
+  entryClass,
+  inputClass,
+  labelClass,
+  removeButtonClass,
+} from "@/components/dashboard/resume-form";
 import {
   renderResumeFromData,
   type ResumeContact,
@@ -145,9 +152,6 @@ export type ResumeEditorSession = {
   assist: AssistHistory;
 };
 
-const labelClass = "block text-[11px] font-semibold uppercase tracking-wide text-slate-500";
-const inputClass =
-  "w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10";
 
 const splitLines = (value: string) =>
   value
@@ -324,37 +328,10 @@ const callAssist = async (payload: Record<string, unknown>) => {
   return response.json();
 };
 
-// Module scope so it keeps a stable identity across renders (otherwise every
-// keystroke would remount the inputs and steal focus).
-const SectionCard = ({
-  icon: Icon,
-  title,
-  action,
-  children,
-}: {
-  icon: typeof Briefcase;
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) => (
-  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-    <div className="mb-3 flex items-center justify-between gap-3 border-b border-slate-100 pb-2.5">
-      <div className="flex items-center gap-2">
-        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-900/5 text-slate-700">
-          <Icon className="h-4 w-4" />
-        </span>
-        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-      </div>
-      {action}
-    </div>
-    {children}
-  </div>
-);
-
+// The same pieces as the Resumes editor and onboarding, so every resume form
+// in the app looks and behaves alike.
 const addEntryButton = (label: string, onClick: () => void) => (
-  <Button type="button" variant="outline" className="h-7 rounded-md px-2 text-xs" onClick={onClick}>
-    <Plus className="mr-1 h-3.5 w-3.5" /> {label}
-  </Button>
+  <AddEntryButton label={label} onClick={onClick} />
 );
 
 export const ResumeEditor = ({
@@ -697,17 +674,16 @@ export const ResumeEditor = ({
   const shows = (section: ResumeEditorSection) => !sections || sections.includes(section);
 
   const fields = (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {/* Contact information */}
       {shows("contact") ? (
         <SectionCard
           icon={UserRound}
           title="Contact information"
-          action={addEntryButton("Add link", addContactLink)}
         >
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
             {onCandidateNameChange ? (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <span className={labelClass}>Full name</span>
                 <input
                   className={inputClass}
@@ -718,7 +694,7 @@ export const ResumeEditor = ({
               </div>
             ) : null}
             {onDesignationChange ? (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <span className={labelClass}>Designation</span>
                 <input
                   className={inputClass}
@@ -728,7 +704,7 @@ export const ResumeEditor = ({
                 />
               </div>
             ) : null}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <span className={labelClass}>Email</span>
               <input
                 className={inputClass}
@@ -738,7 +714,7 @@ export const ResumeEditor = ({
                 placeholder="you@example.com"
               />
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <span className={labelClass}>Phone</span>
               <input
                 className={inputClass}
@@ -747,7 +723,7 @@ export const ResumeEditor = ({
                 placeholder="+1 555 000 0000"
               />
             </div>
-            <div className="col-span-2 space-y-1">
+            <div className="space-y-1.5 sm:col-span-2">
               <span className={labelClass}>Location</span>
               <input
                 className={inputClass}
@@ -757,22 +733,12 @@ export const ResumeEditor = ({
               />
             </div>
           </div>
-          <div className="mt-3 space-y-2">
+          <div className="mt-5 space-y-3">
             <p className={labelClass}>Links (LinkedIn, portfolio, GitHub…)</p>
-            {drafts.contact.links.length === 0 ? (
-              <button
-                type="button"
-                onClick={addContactLink}
-                className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-slate-300 px-3 py-2.5 text-xs text-slate-500 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-700"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add LinkedIn, GitHub or a portfolio link
-              </button>
-            ) : null}
             {drafts.contact.links.map((link, index) => (
-              <div key={index} className="flex items-end gap-2">
+              <div key={index} className="flex items-end gap-2.5">
                 <div className="grid flex-1 grid-cols-[1fr_2fr] gap-2">
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <span className={labelClass}>Label</span>
                     <input
                       className={inputClass}
@@ -781,7 +747,7 @@ export const ResumeEditor = ({
                       placeholder="LinkedIn"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <span className={labelClass}>URL</span>
                     <input
                       className={inputClass}
@@ -794,7 +760,7 @@ export const ResumeEditor = ({
                 <button
                   type="button"
                   aria-label="Remove link"
-                  className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                  className={removeButtonClass}
                   onClick={() => removeContactLink(index)}
                 >
                   <Trash2 className="h-4 w-4" />
@@ -802,6 +768,10 @@ export const ResumeEditor = ({
               </div>
             ))}
           </div>
+          {addEntryButton(
+            drafts.contact.links.length ? "Add link" : "Add LinkedIn, GitHub or a portfolio link",
+            addContactLink
+          )}
         </SectionCard>
       ) : null}
 
@@ -810,7 +780,8 @@ export const ResumeEditor = ({
         <SectionCard icon={Wrench} title="Skills">
           <div className="relative">
             <input
-              className={`${inputClass} pr-9`}
+              aria-label="Add a skill"
+              className={`${inputClass} pr-[4.5rem]`}
               value={skillInput}
               onChange={(event) => setSkillInput(event.target.value)}
               onKeyDown={(event) => {
@@ -821,30 +792,34 @@ export const ResumeEditor = ({
               }}
               placeholder="Type a skill and press Enter (e.g. React) — we'll categorize it"
             />
-            {categorizing ? (
-              <Loader2 className="absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />
-            ) : (
-              <Plus className="absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300" />
-            )}
+            <button
+              type="button"
+              onClick={handleAddSkill}
+              disabled={categorizing || !skillInput.trim()}
+              className="absolute right-1.5 top-1/2 inline-flex h-8 -translate-y-1/2 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white transition-opacity hover:bg-slate-800 disabled:opacity-30 md:h-7"
+            >
+              {categorizing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+              Add
+            </button>
           </div>
           {drafts.skillCategories.length > 0 ? (
-            <div className="mt-3 space-y-2.5">
+            <div className="mt-5 space-y-4">
               {drafts.skillCategories.map((category, index) => (
                 <div key={`${category.category}-${index}`}>
-                  <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  <p className="mb-2 text-[13px] font-medium text-slate-500">
                     {category.category}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {category.items.map((skill) => (
                       <span
                         key={skill}
-                        className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-1 pl-2.5 pr-1 text-xs text-slate-700"
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white py-1 pl-3 pr-1 text-[13px] text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none"
                       >
                         {skill}
                         <button
                           type="button"
                           aria-label={`Remove ${skill}`}
-                          className="flex h-4 w-4 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                          className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 md:h-5 md:w-5"
                           onClick={() => removeSkill(category.category, skill)}
                         >
                           <X className="h-3 w-3" />
@@ -856,7 +831,7 @@ export const ResumeEditor = ({
               ))}
             </div>
           ) : (
-            <p className="mt-2 text-xs text-slate-400">
+            <p className="mt-4 rounded-2xl bg-slate-50 px-4 py-3.5 text-sm text-slate-500">
               No skills yet. Add them one at a time — each is sorted into a category.
             </p>
           )}
@@ -868,7 +843,7 @@ export const ResumeEditor = ({
         <SectionCard icon={FileText} title="Summary">
           <div className="relative">
             <textarea
-              className={`${inputClass} min-h-[110px] resize-y pb-10 leading-relaxed`}
+              className={`${inputClass} min-h-[110px] resize-y leading-relaxed md:pb-12`}
               value={drafts.summary}
               readOnly={assist.pending(SUMMARY_KEY)}
               onChange={(event) => commit({ ...drafts, summary: event.target.value })}
@@ -891,17 +866,20 @@ export const ResumeEditor = ({
         <SectionCard
           icon={Briefcase}
           title="Experience"
-          action={addEntryButton("Add role", addExperience)}
         >
-          <div className="space-y-3">
+          <div className="space-y-4">
             {drafts.experiences.map((entry, index) => (
-              <div
-                key={index}
-                className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="grid flex-1 grid-cols-2 gap-2">
-                    <div className="space-y-1">
+              <div key={index} className={`space-y-4 ${entryClass}`}>
+                <EntryHeader
+                  number={index + 1}
+                  title={entry.designation.trim() || "New role"}
+                  subtitle={entry.company.trim() ? `at ${entry.company.trim()}` : undefined}
+                  removeLabel="Remove role"
+                  onRemove={drafts.experiences.length > 1 ? () => removeExperience(index) : undefined}
+                />
+                <div>
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Designation</span>
                       <input
                         className={inputClass}
@@ -911,7 +889,7 @@ export const ResumeEditor = ({
                         }
                       />
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Company</span>
                       <input
                         className={inputClass}
@@ -922,13 +900,13 @@ export const ResumeEditor = ({
                       />
                     </div>
                     <DurationPicker
-                      className="col-span-2"
+                      className="sm:col-span-2"
                       value={entry.duration}
                       onChange={(duration) => updateExperience(index, { duration })}
                       labelClass={labelClass}
                       triggerClass={inputClass}
                     />
-                    <div className="col-span-2 space-y-1">
+                    <div className="space-y-1.5 sm:col-span-2">
                       <span className={labelClass}>Location</span>
                       <input
                         className={inputClass}
@@ -939,24 +917,14 @@ export const ResumeEditor = ({
                       />
                     </div>
                   </div>
-                  {drafts.experiences.length > 1 ? (
-                    <button
-                      type="button"
-                      aria-label="Remove role"
-                      className="mt-5 rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                      onClick={() => removeExperience(index)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  ) : null}
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <span className={labelClass}>
                     What did you do at this company? (add at least 2-3 lines)
                   </span>
                   <div className="relative">
                     <textarea
-                      className={`${inputClass} min-h-[96px] resize-y pb-10 leading-relaxed`}
+                      className={`${inputClass} min-h-[96px] resize-y leading-relaxed md:pb-12`}
                       value={entry.text}
                       readOnly={assist.pending(assistKey("experience", index))}
                       onChange={(event) => updateExperience(index, { text: event.target.value })}
@@ -975,6 +943,7 @@ export const ResumeEditor = ({
               </div>
             ))}
           </div>
+          {addEntryButton("Add role", addExperience)}
         </SectionCard>
       ) : null}
 
@@ -983,20 +952,22 @@ export const ResumeEditor = ({
         <SectionCard
           icon={FolderGit2}
           title="Projects"
-          action={addEntryButton("Add project", addProject)}
         >
-          <div className="space-y-3">
+          <div className="space-y-4">
             {drafts.projects.length === 0 ? (
-              <p className="text-xs text-slate-400">No projects yet. Add one if relevant.</p>
+              <p className="rounded-2xl bg-slate-50 px-4 py-3.5 text-sm text-slate-500">No projects yet. Add one if relevant.</p>
             ) : null}
             {drafts.projects.map((entry, index) => (
-              <div
-                key={index}
-                className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="grid flex-1 grid-cols-2 gap-2">
-                    <div className="space-y-1">
+              <div key={index} className={`space-y-4 ${entryClass}`}>
+                <EntryHeader
+                  number={index + 1}
+                  title={entry.name.trim() || "New project"}
+                  removeLabel="Remove project"
+                  onRemove={() => removeProject(index)}
+                />
+                <div>
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Project name</span>
                       <input
                         className={inputClass}
@@ -1005,7 +976,7 @@ export const ResumeEditor = ({
                         placeholder="Portfolio website"
                       />
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Link</span>
                       <input
                         className={inputClass}
@@ -1015,22 +986,14 @@ export const ResumeEditor = ({
                       />
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    aria-label="Remove project"
-                    className="mt-5 rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                    onClick={() => removeProject(index)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <span className={labelClass}>
                     What was this project about? (add at least 2-3 lines)
                   </span>
                   <div className="relative">
                     <textarea
-                      className={`${inputClass} min-h-[96px] resize-y pb-10 leading-relaxed`}
+                      className={`${inputClass} min-h-[96px] resize-y leading-relaxed md:pb-12`}
                       value={entry.text}
                       readOnly={assist.pending(assistKey("project", index))}
                       onChange={(event) => updateProject(index, { text: event.target.value })}
@@ -1049,6 +1012,7 @@ export const ResumeEditor = ({
               </div>
             ))}
           </div>
+          {addEntryButton("Add project", addProject)}
         </SectionCard>
       ) : null}
 
@@ -1057,17 +1021,20 @@ export const ResumeEditor = ({
         <SectionCard
           icon={GraduationCap}
           title="Education"
-          action={addEntryButton("Add education", addEducation)}
         >
-          <div className="space-y-3">
+          <div className="space-y-4">
             {drafts.educations.map((entry, index) => (
-              <div
-                key={index}
-                className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="grid flex-1 grid-cols-2 gap-2">
-                    <div className="space-y-1">
+              <div key={index} className={`space-y-4 ${entryClass}`}>
+                <EntryHeader
+                  number={index + 1}
+                  title={entry.qualification.trim() || "New qualification"}
+                  subtitle={entry.institution.trim() ? `at ${entry.institution.trim()}` : undefined}
+                  removeLabel="Remove education"
+                  onRemove={drafts.educations.length > 1 ? () => removeEducation(index) : undefined}
+                />
+                <div>
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Qualification</span>
                       <input
                         className={inputClass}
@@ -1077,7 +1044,7 @@ export const ResumeEditor = ({
                         }
                       />
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Institution</span>
                       <input
                         className={inputClass}
@@ -1088,13 +1055,13 @@ export const ResumeEditor = ({
                       />
                     </div>
                     <DurationPicker
-                      className="col-span-2"
+                      className="sm:col-span-2"
                       value={entry.duration}
                       onChange={(duration) => updateEducation(index, { duration })}
                       labelClass={labelClass}
                       triggerClass={inputClass}
                     />
-                    <div className="col-span-2 space-y-1">
+                    <div className="space-y-1.5 sm:col-span-2">
                       <span className={labelClass}>Location</span>
                       <input
                         className={inputClass}
@@ -1105,18 +1072,8 @@ export const ResumeEditor = ({
                       />
                     </div>
                   </div>
-                  {drafts.educations.length > 1 ? (
-                    <button
-                      type="button"
-                      aria-label="Remove education"
-                      className="mt-5 rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                      onClick={() => removeEducation(index)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  ) : null}
                 </div>
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <span className={labelClass}>Details (one per line, optional)</span>
                   <textarea
                     className={`${inputClass} resize-y leading-relaxed`}
@@ -1128,6 +1085,7 @@ export const ResumeEditor = ({
               </div>
             ))}
           </div>
+          {addEntryButton("Add education", addEducation)}
         </SectionCard>
       ) : null}
 
@@ -1136,16 +1094,15 @@ export const ResumeEditor = ({
         <SectionCard
           icon={Award}
           title="Certifications"
-          action={addEntryButton("Add certification", addCertification)}
         >
-          <div className="space-y-2.5">
+          <div className="space-y-4">
             {drafts.certifications.length === 0 ? (
-              <p className="text-xs text-slate-400">No certifications yet.</p>
+              <p className="rounded-2xl bg-slate-50 px-4 py-3.5 text-sm text-slate-500">No certifications yet.</p>
             ) : null}
             {drafts.certifications.map((entry, index) => (
-              <div key={index} className="flex items-end gap-2">
-                <div className="grid flex-1 grid-cols-2 gap-2">
-                  <div className="space-y-1">
+              <div key={index} className="flex items-end gap-2.5">
+                <div className="grid flex-1 grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
                     <span className={labelClass}>Title</span>
                     <input
                       className={inputClass}
@@ -1154,7 +1111,7 @@ export const ResumeEditor = ({
                       placeholder="Google Project Management"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <span className={labelClass}>Link</span>
                     <input
                       className={inputClass}
@@ -1167,7 +1124,7 @@ export const ResumeEditor = ({
                 <button
                   type="button"
                   aria-label="Remove certification"
-                  className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                  className={removeButtonClass}
                   onClick={() => removeCertification(index)}
                 >
                   <Trash2 className="h-4 w-4" />
@@ -1175,6 +1132,7 @@ export const ResumeEditor = ({
               </div>
             ))}
           </div>
+          {addEntryButton("Add certification", addCertification)}
         </SectionCard>
       ) : null}
 
@@ -1183,14 +1141,13 @@ export const ResumeEditor = ({
         <SectionCard
           icon={LanguagesIcon}
           title="Languages"
-          action={addEntryButton("Add language", addLanguage)}
         >
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {drafts.languages.length === 0 ? (
-              <p className="col-span-2 text-xs text-slate-400">No languages yet.</p>
+              <p className="col-span-full rounded-2xl bg-slate-50 px-4 py-3.5 text-sm text-slate-500">No languages yet.</p>
             ) : null}
             {drafts.languages.map((language, index) => (
-              <div key={index} className="flex items-center gap-1.5">
+              <div key={index} className="flex items-center gap-2">
                 <input
                   className={inputClass}
                   value={language}
@@ -1200,7 +1157,7 @@ export const ResumeEditor = ({
                 <button
                   type="button"
                   aria-label="Remove language"
-                  className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                  className={removeButtonClass}
                   onClick={() => removeLanguage(index)}
                 >
                   <Trash2 className="h-4 w-4" />
@@ -1208,6 +1165,7 @@ export const ResumeEditor = ({
               </div>
             ))}
           </div>
+          {addEntryButton("Add language", addLanguage)}
         </SectionCard>
       ) : null}
 
@@ -1216,18 +1174,17 @@ export const ResumeEditor = ({
         <SectionCard
           icon={Layers}
           title="Additional sections"
-          action={addEntryButton("Add section", addAdditionalSection)}
         >
-          <div className="space-y-3">
+          <div className="space-y-4">
             {drafts.additionalSections.length === 0 ? (
-              <p className="text-xs text-slate-400">
+              <p className="rounded-2xl bg-slate-50 px-4 py-3.5 text-sm text-slate-500">
                 No additional sections (awards, publications, volunteering…) yet.
               </p>
             ) : null}
             {drafts.additionalSections.map((section, index) => (
-              <div key={index} className="rounded-lg border border-slate-100 p-2.5">
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 space-y-1">
+              <div key={index} className={entryClass}>
+                <div className="flex items-end gap-2.5">
+                  <div className="flex-1 space-y-1.5">
                     <span className={labelClass}>Section title</span>
                     <input
                       className={inputClass}
@@ -1241,13 +1198,13 @@ export const ResumeEditor = ({
                   <button
                     type="button"
                     aria-label="Remove section"
-                    className="mt-4 rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                    className={removeButtonClass}
                     onClick={() => removeAdditionalSection(index)}
                   >
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
-                <div className="mt-2 space-y-1">
+                <div className="mt-4 space-y-1.5">
                   <span className={labelClass}>Items (one per line)</span>
                   <textarea
                     className={`${inputClass} min-h-[72px] resize-y leading-relaxed`}
@@ -1261,6 +1218,7 @@ export const ResumeEditor = ({
               </div>
             ))}
           </div>
+          {addEntryButton("Add section", addAdditionalSection)}
         </SectionCard>
       ) : null}
     </div>
@@ -1271,7 +1229,7 @@ export const ResumeEditor = ({
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="max-h-[68vh] overflow-auto pr-1">{fields}</div>
-      <div className="max-h-[68vh] overflow-auto rounded-lg border border-slate-200 bg-white">
+      <div className="max-h-[68vh] overflow-auto rounded-2xl border border-slate-200/80 bg-white shadow-sm">
         <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
       </div>
     </div>

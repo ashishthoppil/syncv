@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import {
   Award,
@@ -45,6 +45,16 @@ import {
 } from "@/components/resume-templates/render";
 import { authedFetch } from "@/lib/authed-fetch";
 import { DurationPicker } from "@/components/dashboard/duration-picker";
+import {
+  AddEntryButton,
+  EntryHeader,
+  SectionCard,
+  entryClass,
+  inputClass,
+  labelClass,
+  removeButtonClass,
+} from "@/components/dashboard/resume-form";
+import { StepTransition, useStepDirection } from "@/components/ui/step-transition";
 
 type ExperienceDraft = {
   designation: string;
@@ -79,9 +89,6 @@ const LINK_FIELDS: {
   { key: "other", label: "Other website", placeholder: "https://…", Icon: LinkIcon },
 ];
 
-const labelClass = "block text-[11px] font-semibold uppercase tracking-wide text-slate-500";
-const inputClass =
-  "w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10";
 
 const emptyExperience = (): ExperienceDraft => ({
   designation: "",
@@ -99,43 +106,10 @@ const emptyEducation = (): EducationDraft => ({
 });
 const emptyProject = (): ProjectDraft => ({ name: "", link: "", text: "" });
 
-// Defined at module scope (not inside the component) so it keeps a stable
-// identity across renders — otherwise every keystroke would remount the inputs
-// and steal focus.
-const SectionCard = ({
-  icon: Icon,
-  title,
-  action,
-  children,
-}: {
-  icon: typeof User;
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) => (
-  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-    <div className="mb-3 flex items-center justify-between gap-3 border-b border-slate-100 pb-2.5">
-      <div className="flex items-center gap-2">
-        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-slate-900/5 text-slate-700">
-          <Icon className="h-4 w-4" />
-        </span>
-        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-      </div>
-      {action}
-    </div>
-    {children}
-  </div>
-);
-
+// The same pieces as the Resumes editor and onboarding, so every resume form
+// in the app looks and behaves alike.
 const addEntryButton = (label: string, onClick: () => void) => (
-  <Button
-    type="button"
-    variant="outline"
-    className="h-7 rounded-md px-2 text-xs"
-    onClick={onClick}
-  >
-    <Plus className="mr-1 h-3.5 w-3.5" /> {label}
-  </Button>
+  <AddEntryButton label={label} onClick={onClick} />
 );
 
 const splitLines = (value: string) =>
@@ -185,6 +159,7 @@ export const CreateCvSection = () => {
     Record<string, ResumeTemplateThemeOverrides>
   >({});
   const [editorTab, setEditorTab] = useState<"content" | "design">("content");
+  const tabDirection = useStepDirection(editorTab === "content" ? 0 : 1);
   const [previewZoom, setPreviewZoom] = useState(1);
   const [downloading, setDownloading] = useState(false);
 
@@ -558,41 +533,46 @@ export const CreateCvSection = () => {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* ---- Left: editor ---- */}
-        <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-          <div className="flex shrink-0 gap-1 bg-white px-4 pt-3">
+        <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/70 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_18px_40px_-28px_rgba(15,23,42,0.25)]">
+          <div role="tablist" className="flex shrink-0 gap-1 border-b border-slate-200 bg-white px-3">
             <button
               type="button"
+              role="tab"
+              aria-selected={editorTab === "content"}
               onClick={() => setEditorTab("content")}
               className={cn(
-                "inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition",
+                "relative -mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 py-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/20",
                 editorTab === "content"
-                  ? "border-slate-900 font-medium text-slate-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  ? "border-brand font-semibold text-slate-900"
+                  : "border-transparent font-medium text-slate-500 hover:text-slate-800"
               )}
             >
               <FileText className="h-4 w-4" /> Content
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={editorTab === "design"}
               onClick={() => setEditorTab("design")}
               className={cn(
-                "inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm transition",
+                "relative -mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 py-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/20",
                 editorTab === "design"
-                  ? "border-slate-900 font-medium text-slate-900"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
+                  ? "border-brand font-semibold text-slate-900"
+                  : "border-transparent font-medium text-slate-500 hover:text-slate-800"
               )}
             >
               <Palette className="h-4 w-4" /> Design
             </button>
           </div>
 
-          <div className="max-h-[72vh] flex-1 space-y-4 overflow-auto border-t border-slate-200 p-4">
+          <div className="flex-1 overflow-x-hidden p-4 sm:p-5 lg:max-h-[72vh] lg:overflow-y-auto">
+            <StepTransition key={editorTab} direction={tabDirection} className="space-y-5">
             {editorTab === "content" ? (
               <>
                 {/* Personal details */}
                 <SectionCard icon={User} title="Personal details">
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="space-y-1">
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Full name</span>
                       <input
                         className={inputClass}
@@ -601,7 +581,7 @@ export const CreateCvSection = () => {
                         placeholder="Jane Doe"
                       />
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Professional title</span>
                       <input
                         className={inputClass}
@@ -610,7 +590,7 @@ export const CreateCvSection = () => {
                         placeholder="Project Coordinator"
                       />
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Experience (years)</span>
                       <input
                         className={inputClass}
@@ -619,7 +599,7 @@ export const CreateCvSection = () => {
                         placeholder="3"
                       />
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Location</span>
                       <input
                         className={inputClass}
@@ -628,7 +608,7 @@ export const CreateCvSection = () => {
                         placeholder="City, Country"
                       />
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Email</span>
                       <input
                         className={inputClass}
@@ -637,7 +617,7 @@ export const CreateCvSection = () => {
                         placeholder="jane@email.com"
                       />
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <span className={labelClass}>Phone</span>
                       <input
                         className={inputClass}
@@ -647,14 +627,14 @@ export const CreateCvSection = () => {
                       />
                     </div>
                   </div>
-                  <div className="mt-3 grid grid-cols-2 gap-2.5">
+                  <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
                     {LINK_FIELDS.map(({ key, label, placeholder, Icon }) => (
-                      <div key={key} className="space-y-1">
+                      <div key={key} className="space-y-1.5">
                         <span className={labelClass}>{label}</span>
                         <div className="relative">
-                          <Icon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <Icon className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                           <input
-                            className={`${inputClass} pl-8`}
+                            className={`${inputClass} pl-10`}
                             value={links[key]}
                             onChange={(event) =>
                               setLinks((current) => ({ ...current, [key]: event.target.value }))
@@ -671,7 +651,8 @@ export const CreateCvSection = () => {
                 <SectionCard icon={Wrench} title="Skills">
                   <div className="relative">
                     <input
-                      className={`${inputClass} pr-9`}
+                      aria-label="Add a skill"
+              className={`${inputClass} pr-[4.5rem]`}
                       value={skillInput}
                       onChange={(event) => setSkillInput(event.target.value)}
                       onKeyDown={(event) => {
@@ -682,30 +663,34 @@ export const CreateCvSection = () => {
                       }}
                       placeholder="Type a skill and press Enter (e.g. React) — we'll categorize it"
                     />
-                    {categorizing ? (
-                      <Loader2 className="absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-slate-400" />
-                    ) : (
-                      <Plus className="absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-300" />
-                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddSkill}
+                      disabled={categorizing || !skillInput.trim()}
+                      className="absolute right-1.5 top-1/2 inline-flex h-8 -translate-y-1/2 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-medium text-white transition-opacity hover:bg-slate-800 disabled:opacity-30 md:h-7"
+                    >
+                      {categorizing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                      Add
+                    </button>
                   </div>
                   {skillCategories.length > 0 ? (
-                    <div className="mt-3 space-y-2.5">
+                    <div className="mt-5 space-y-4">
                       {skillCategories.map((category, index) => (
                         <div key={`${category.category}-${index}`}>
-                          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                          <p className="mb-2 text-[13px] font-medium text-slate-500">
                             {category.category}
                           </p>
                           <div className="flex flex-wrap gap-1.5">
                             {category.items.map((skill) => (
                               <span
                                 key={skill}
-                                className="inline-flex items-center gap-1 rounded-full bg-slate-100 py-1 pl-2.5 pr-1 text-xs text-slate-700"
+                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white py-1 pl-3 pr-1 text-[13px] text-slate-700 shadow-[0_1px_2px_rgba(15,23,42,0.04)] animate-in fade-in-0 zoom-in-95 duration-200 motion-reduce:animate-none"
                               >
                                 {skill}
                                 <button
                                   type="button"
                                   aria-label={`Remove ${skill}`}
-                                  className="flex h-4 w-4 items-center justify-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                                  className="flex h-6 w-6 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600 md:h-5 md:w-5"
                                   onClick={() => removeSkill(category.category, skill)}
                                 >
                                   <X className="h-3 w-3" />
@@ -717,7 +702,7 @@ export const CreateCvSection = () => {
                       ))}
                     </div>
                   ) : (
-                    <p className="mt-2 text-xs text-slate-400">
+                    <p className="mt-4 rounded-2xl bg-slate-50 px-4 py-3.5 text-sm text-slate-500">
                       No skills yet. Add them one at a time — each is sorted into a category.
                     </p>
                   )}
@@ -727,7 +712,7 @@ export const CreateCvSection = () => {
                 <SectionCard icon={FileText} title="Summary">
                   <div className="relative">
                     <textarea
-                      className={`${inputClass} min-h-[110px] resize-y pb-10 leading-relaxed`}
+                      className={`${inputClass} min-h-[110px] resize-y leading-relaxed md:pb-12`}
                       value={summary}
                       onChange={(event) => setSummary(event.target.value)}
                       placeholder="A short professional summary — or generate one from your details."
@@ -736,7 +721,7 @@ export const CreateCvSection = () => {
                       type="button"
                       onClick={generateSummary}
                       disabled={generatingSummary}
-                      className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60 mb-2"
+                      className="ml-auto mt-2 flex h-9 w-fit items-center gap-1.5 rounded-full bg-slate-900 px-3.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-slate-800 disabled:opacity-60 md:absolute md:bottom-3.5 md:right-2.5 md:mt-0 md:h-7 md:px-3"
                     >
                       {generatingSummary ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -752,17 +737,20 @@ export const CreateCvSection = () => {
                 <SectionCard
                   icon={Briefcase}
                   title="Experience"
-                  action={addEntryButton("Add role", addExperience)}
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-4">
                     {experiences.map((entry, index) => (
-                      <div
-                        key={index}
-                        className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="grid flex-1 grid-cols-2 gap-2">
-                            <div className="space-y-1">
+                      <div key={index} className={`space-y-4 ${entryClass}`}>
+                        <EntryHeader
+                          number={index + 1}
+                          title={entry.designation.trim() || "New role"}
+                          subtitle={entry.company.trim() ? `at ${entry.company.trim()}` : undefined}
+                          removeLabel="Remove role"
+                          onRemove={experiences.length > 1 ? () => removeExperience(index) : undefined}
+                        />
+                        <div>
+                          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
                               <span className={labelClass}>Designation</span>
                               <input
                                 className={inputClass}
@@ -772,7 +760,7 @@ export const CreateCvSection = () => {
                                 }
                               />
                             </div>
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               <span className={labelClass}>Company</span>
                               <input
                                 className={inputClass}
@@ -783,13 +771,13 @@ export const CreateCvSection = () => {
                               />
                             </div>
                             <DurationPicker
-                              className="col-span-2"
+                              className="sm:col-span-2"
                               value={entry.duration}
                               onChange={(duration) => updateExperience(index, { duration })}
                               labelClass={labelClass}
                               triggerClass={inputClass}
                             />
-                            <div className="col-span-2 space-y-1">
+                            <div className="space-y-1.5 sm:col-span-2">
                               <span className={labelClass}>Location</span>
                               <input
                                 className={inputClass}
@@ -800,24 +788,14 @@ export const CreateCvSection = () => {
                               />
                             </div>
                           </div>
-                          {experiences.length > 1 ? (
-                            <button
-                              type="button"
-                              aria-label="Remove role"
-                              className="mt-5 rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                              onClick={() => removeExperience(index)}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          ) : null}
                         </div>
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <span className={labelClass}>
                             What did you do at this company? (add at least 2-3 lines)
                           </span>
                           <div className="relative">
                             <textarea
-                              className={`${inputClass} min-h-[96px] resize-y pb-10 leading-relaxed`}
+                              className={`${inputClass} min-h-[96px] resize-y leading-relaxed md:pb-12`}
                               value={entry.text}
                               onChange={(event) =>
                                 updateExperience(index, { text: event.target.value })
@@ -828,7 +806,7 @@ export const CreateCvSection = () => {
                               type="button"
                               onClick={() => rephraseExperience(index)}
                               disabled={rephrasingIndex === index}
-                              className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 mb-2 disabled:opacity-60"
+                              className="ml-auto mt-2 flex h-9 w-fit items-center gap-1.5 rounded-full bg-slate-900 px-3.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-slate-800 disabled:opacity-60 md:absolute md:bottom-3.5 md:right-2.5 md:mt-0 md:h-7 md:px-3"
                             >
                               {rephrasingIndex === index ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -842,23 +820,26 @@ export const CreateCvSection = () => {
                       </div>
                     ))}
                   </div>
+                  {addEntryButton("Add role", addExperience)}
                 </SectionCard>
 
                 {/* Projects */}
                 <SectionCard
                   icon={FolderGit2}
                   title="Projects"
-                  action={addEntryButton("Add project", addProject)}
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-4">
                     {projects.map((entry, index) => (
-                      <div
-                        key={index}
-                        className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="grid flex-1 grid-cols-2 gap-2">
-                            <div className="space-y-1">
+                      <div key={index} className={`space-y-4 ${entryClass}`}>
+                        <EntryHeader
+                          number={index + 1}
+                          title={entry.name.trim() || "New project"}
+                          removeLabel="Remove project"
+                          onRemove={projects.length > 1 ? () => removeProject(index) : undefined}
+                        />
+                        <div>
+                          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
                               <span className={labelClass}>Project name</span>
                               <input
                                 className={inputClass}
@@ -869,7 +850,7 @@ export const CreateCvSection = () => {
                                 placeholder="Portfolio website"
                               />
                             </div>
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               <span className={labelClass}>Link</span>
                               <input
                                 className={inputClass}
@@ -881,24 +862,14 @@ export const CreateCvSection = () => {
                               />
                             </div>
                           </div>
-                          {projects.length > 1 ? (
-                            <button
-                              type="button"
-                              aria-label="Remove project"
-                              className="mt-5 rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                              onClick={() => removeProject(index)}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          ) : null}
                         </div>
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <span className={labelClass}>
                             What was this project about? (add at least 2-3 lines)
                           </span>
                           <div className="relative">
                             <textarea
-                              className={`${inputClass} min-h-[96px] resize-y pb-10 leading-relaxed`}
+                              className={`${inputClass} min-h-[96px] resize-y leading-relaxed md:pb-12`}
                               value={entry.text}
                               onChange={(event) =>
                                 updateProject(index, { text: event.target.value })
@@ -909,7 +880,7 @@ export const CreateCvSection = () => {
                               type="button"
                               onClick={() => rephraseProject(index)}
                               disabled={rephrasingProjectIndex === index}
-                              className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                              className="ml-auto mt-2 flex h-9 w-fit items-center gap-1.5 rounded-full bg-slate-900 px-3.5 text-xs font-medium text-white shadow-sm transition-colors hover:bg-slate-800 disabled:opacity-60 md:absolute md:bottom-3.5 md:right-2.5 md:mt-0 md:h-7 md:px-3"
                             >
                               {rephrasingProjectIndex === index ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -923,23 +894,27 @@ export const CreateCvSection = () => {
                       </div>
                     ))}
                   </div>
+                  {addEntryButton("Add project", addProject)}
                 </SectionCard>
 
                 {/* Education */}
                 <SectionCard
                   icon={GraduationCap}
                   title="Education"
-                  action={addEntryButton("Add education", addEducation)}
                 >
-                  <div className="space-y-3">
+                  <div className="space-y-4">
                     {educations.map((entry, index) => (
-                      <div
-                        key={index}
-                        className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/60 p-3"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="grid flex-1 grid-cols-2 gap-2">
-                            <div className="space-y-1">
+                      <div key={index} className={`space-y-4 ${entryClass}`}>
+                        <EntryHeader
+                          number={index + 1}
+                          title={entry.qualification.trim() || "New qualification"}
+                          subtitle={entry.institution.trim() ? `at ${entry.institution.trim()}` : undefined}
+                          removeLabel="Remove education"
+                          onRemove={educations.length > 1 ? () => removeEducation(index) : undefined}
+                        />
+                        <div>
+                          <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                            <div className="space-y-1.5">
                               <span className={labelClass}>Qualification</span>
                               <input
                                 className={inputClass}
@@ -949,7 +924,7 @@ export const CreateCvSection = () => {
                                 }
                               />
                             </div>
-                            <div className="space-y-1">
+                            <div className="space-y-1.5">
                               <span className={labelClass}>Institution</span>
                               <input
                                 className={inputClass}
@@ -960,13 +935,13 @@ export const CreateCvSection = () => {
                               />
                             </div>
                             <DurationPicker
-                              className="col-span-2"
+                              className="sm:col-span-2"
                               value={entry.duration}
                               onChange={(duration) => updateEducation(index, { duration })}
                               labelClass={labelClass}
                               triggerClass={inputClass}
                             />
-                            <div className="col-span-2 space-y-1">
+                            <div className="space-y-1.5 sm:col-span-2">
                               <span className={labelClass}>Location</span>
                               <input
                                 className={inputClass}
@@ -977,33 +952,23 @@ export const CreateCvSection = () => {
                               />
                             </div>
                           </div>
-                          {educations.length > 1 ? (
-                            <button
-                              type="button"
-                              aria-label="Remove education"
-                              className="mt-5 rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-500"
-                              onClick={() => removeEducation(index)}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          ) : null}
                         </div>
                       </div>
                     ))}
                   </div>
+                  {addEntryButton("Add education", addEducation)}
                 </SectionCard>
 
                 {/* Certifications */}
                 <SectionCard
                   icon={Award}
                   title="Certifications"
-                  action={addEntryButton("Add certification", addCertification)}
                 >
-                  <div className="space-y-2.5">
+                  <div className="space-y-4">
                     {certifications.map((entry, index) => (
-                      <div key={index} className="flex items-end gap-2">
-                        <div className="grid flex-1 grid-cols-2 gap-2">
-                          <div className="space-y-1">
+                      <div key={index} className="flex items-end gap-2.5">
+                        <div className="grid flex-1 grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
+                          <div className="space-y-1.5">
                             <span className={labelClass}>Title</span>
                             <input
                               className={inputClass}
@@ -1014,7 +979,7 @@ export const CreateCvSection = () => {
                               placeholder="Google Project Management"
                             />
                           </div>
-                          <div className="space-y-1">
+                          <div className="space-y-1.5">
                             <span className={labelClass}>Link</span>
                             <input
                               className={inputClass}
@@ -1030,7 +995,7 @@ export const CreateCvSection = () => {
                           <button
                             type="button"
                             aria-label="Remove certification"
-                            className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                            className={removeButtonClass}
                             onClick={() => removeCertification(index)}
                           >
                             <Trash2 className="h-4 w-4" />
@@ -1039,17 +1004,17 @@ export const CreateCvSection = () => {
                       </div>
                     ))}
                   </div>
+                  {addEntryButton("Add certification", addCertification)}
                 </SectionCard>
 
                 {/* Languages */}
                 <SectionCard
                   icon={LanguagesIcon}
                   title="Languages"
-                  action={addEntryButton("Add language", addLanguage)}
                 >
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2">
                     {languages.map((language, index) => (
-                      <div key={index} className="flex items-center gap-1.5">
+                      <div key={index} className="flex items-center gap-2">
                         <input
                           className={inputClass}
                           value={language}
@@ -1060,7 +1025,7 @@ export const CreateCvSection = () => {
                           <button
                             type="button"
                             aria-label="Remove language"
-                            className="rounded-md p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-500"
+                            className={removeButtonClass}
                             onClick={() => removeLanguage(index)}
                           >
                             <Trash2 className="h-4 w-4" />
@@ -1069,15 +1034,14 @@ export const CreateCvSection = () => {
                       </div>
                     ))}
                   </div>
+                  {addEntryButton("Add language", addLanguage)}
                 </SectionCard>
               </>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-5">
                 <div>
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    Template
-                  </p>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  <p className="mb-3 text-sm font-semibold text-slate-900">Template</p>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                     {RESUME_TEMPLATE_CONFIGS.map((template) => {
                       const thumbTheme = resolveResumeTemplateTheme(template.id);
                       const active = selectedTemplate === template.id;
@@ -1087,24 +1051,24 @@ export const CreateCvSection = () => {
                           type="button"
                           onClick={() => setSelectedTemplate(template.id)}
                           className={cn(
-                            "overflow-hidden rounded-lg border bg-white text-left transition",
+                            "overflow-hidden rounded-xl border bg-white text-left shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[border-color,box-shadow,transform] duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15",
                             active
-                              ? "border-slate-900 ring-2 ring-slate-900/10"
-                              : "border-slate-200 hover:border-slate-400"
+                              ? "border-brand ring-1 ring-brand"
+                              : "border-slate-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md motion-reduce:hover:translate-y-0"
                           )}
                         >
                           <div
                             className="h-1.5 w-full"
                             style={{ backgroundColor: thumbTheme.accent }}
                           />
-                          <div className="space-y-1 p-2">
+                          <div className="space-y-1.5 p-2.5">
                             <div
                               className="h-1.5 w-3/4 rounded-full"
                               style={{ backgroundColor: thumbTheme.headingColor }}
                             />
                             <div className="h-1 w-full rounded-full bg-slate-200" />
                             <div className="h-1 w-5/6 rounded-full bg-slate-200" />
-                            <p className="pt-1 text-[11px] font-medium text-slate-700">
+                            <p className="pt-1 text-xs font-medium text-slate-700">
                               {template.label}
                             </p>
                           </div>
@@ -1114,57 +1078,55 @@ export const CreateCvSection = () => {
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-5">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                      Customize
-                    </p>
+                    <p className="text-sm font-semibold text-slate-900">Customize</p>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 rounded-md px-3 text-xs"
+                      className="h-8 rounded-full px-3.5 text-xs"
                       onClick={resetOverrides}
                     >
                       Reset
                     </Button>
                   </div>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs text-slate-600">
+                  <div className="mt-4 grid gap-x-4 gap-y-5 sm:grid-cols-2">
+                    <label className="block text-[13px] font-medium text-slate-700">
                       Accent
                       <input
                         type="color"
-                        className="mt-1 h-9 w-full cursor-pointer rounded-md border border-slate-300 bg-white p-1"
+                        className="mt-1.5 h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 md:h-10"
                         value={theme.accent}
                         onChange={(event) => updateOverrides({ accent: event.target.value })}
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
+                    <label className="block text-[13px] font-medium text-slate-700">
                       Heading color
                       <input
                         type="color"
-                        className="mt-1 h-9 w-full cursor-pointer rounded-md border border-slate-300 bg-white p-1"
+                        className="mt-1.5 h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 md:h-10"
                         value={theme.headingColor}
                         onChange={(event) =>
                           updateOverrides({ headingColor: event.target.value })
                         }
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
+                    <label className="block text-[13px] font-medium text-slate-700">
                       Body color
                       <input
                         type="color"
-                        className="mt-1 h-9 w-full cursor-pointer rounded-md border border-slate-300 bg-white p-1"
+                        className="mt-1.5 h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 md:h-10"
                         value={theme.bodyColor}
                         onChange={(event) =>
                           updateOverrides({ bodyColor: event.target.value })
                         }
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
+                    <label className="block text-[13px] font-medium text-slate-700">
                       Font
                       <select
-                        className="mt-1 h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-xs"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[border-color,box-shadow] hover:border-slate-300 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10 md:h-10"
                         value={theme.fontFamily}
                         onChange={(event) =>
                           updateOverrides({ fontFamily: event.target.value })
@@ -1177,42 +1139,57 @@ export const CreateCvSection = () => {
                         ))}
                       </select>
                     </label>
-                    <label className="text-xs text-slate-600">
-                      Base font size ({theme.baseFontSize}px)
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      <span className="flex items-center justify-between gap-3">
+                        Base font size
+                        <span className="rounded-md bg-slate-50 px-1.5 py-0.5 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-200">
+                          {theme.baseFontSize}px
+                        </span>
+                      </span>
                       <input
                         type="range"
                         min={11}
                         max={15}
                         step={1}
-                        className="mt-2 w-full"
+                        className="mt-3 w-full cursor-pointer accent-brand"
                         value={theme.baseFontSize}
                         onChange={(event) =>
                           updateOverrides({ baseFontSize: Number(event.target.value) })
                         }
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
-                      Line height ({theme.lineHeight.toFixed(2)})
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      <span className="flex items-center justify-between gap-3">
+                        Line height
+                        <span className="rounded-md bg-slate-50 px-1.5 py-0.5 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-200">
+                          {theme.lineHeight.toFixed(2)}
+                        </span>
+                      </span>
                       <input
                         type="range"
                         min={1.35}
                         max={1.95}
                         step={0.05}
-                        className="mt-2 w-full"
+                        className="mt-3 w-full cursor-pointer accent-brand"
                         value={theme.lineHeight}
                         onChange={(event) =>
                           updateOverrides({ lineHeight: Number(event.target.value) })
                         }
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
-                      Section spacing ({theme.sectionSpacing}px)
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      <span className="flex items-center justify-between gap-3">
+                        Section spacing
+                        <span className="rounded-md bg-slate-50 px-1.5 py-0.5 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-200">
+                          {theme.sectionSpacing}px
+                        </span>
+                      </span>
                       <input
                         type="range"
                         min={10}
                         max={24}
                         step={1}
-                        className="mt-2 w-full"
+                        className="mt-3 w-full cursor-pointer accent-brand"
                         value={theme.sectionSpacing}
                         onChange={(event) =>
                           updateOverrides({ sectionSpacing: Number(event.target.value) })
@@ -1223,11 +1200,12 @@ export const CreateCvSection = () => {
                 </div>
               </div>
             )}
+            </StepTransition>
           </div>
         </div>
 
         {/* ---- Right: live preview ---- */}
-        <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-100 lg:sticky lg:top-4 lg:self-start">
+        <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-100/80 lg:sticky lg:top-4 lg:self-start">
           <div className="flex shrink-0 items-center justify-between px-4 py-2.5">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               Preview
@@ -1236,7 +1214,7 @@ export const CreateCvSection = () => {
               <button
                 type="button"
                 aria-label="Zoom out"
-                className="rounded-md border border-slate-300 bg-white p-1 hover:bg-slate-50"
+                className="rounded-md border border-slate-300 bg-white p-2.5 hover:bg-slate-50 lg:p-1"
                 onClick={() =>
                   setPreviewZoom((z) => Math.max(0.6, Math.round((z - 0.1) * 10) / 10))
                 }
@@ -1249,7 +1227,7 @@ export const CreateCvSection = () => {
               <button
                 type="button"
                 aria-label="Zoom in"
-                className="rounded-md border border-slate-300 bg-white p-1 hover:bg-slate-50"
+                className="rounded-md border border-slate-300 bg-white p-2.5 hover:bg-slate-50 lg:p-1"
                 onClick={() =>
                   setPreviewZoom((z) => Math.min(1.5, Math.round((z + 0.1) * 10) / 10))
                 }
@@ -1260,7 +1238,7 @@ export const CreateCvSection = () => {
           </div>
           <div className="max-h-[78vh] flex-1 overflow-auto px-5 pb-6">
             <div
-              className="mx-auto w-full max-w-[820px] overflow-hidden rounded-md bg-white shadow-md ring-1 ring-slate-200"
+              className="mx-auto w-full max-w-[820px] overflow-hidden rounded-md bg-white shadow-md ring-1 ring-slate-200 [&_a]:pointer-events-none"
               style={{ zoom: previewZoom }}
             >
               <div dangerouslySetInnerHTML={{ __html: previewHtml }} />

@@ -157,14 +157,14 @@ const TemplateTile = ({
     aria-pressed={active}
     title={template.description}
     className={cn(
-      "group relative flex flex-col overflow-hidden rounded-xl border bg-white text-left transition",
+      "group relative flex flex-col overflow-hidden rounded-xl border bg-white text-left transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15",
       active
-        ? "border-slate-900 shadow-md ring-2 ring-slate-900/10"
-        : "border-slate-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md"
+        ? "border-brand shadow-[0_12px_30px_-18px_rgba(109,40,217,0.55)] ring-1 ring-brand"
+        : "border-slate-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md motion-reduce:hover:translate-y-0"
     )}
   >
     {active ? (
-      <span className="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-white shadow">
+      <span className="absolute right-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-brand text-white shadow animate-in zoom-in-50 duration-200 motion-reduce:animate-none">
         <Check className="h-3.5 w-3.5" />
       </span>
     ) : null}
@@ -201,7 +201,7 @@ export const ResumeTemplatePicker = ({
       const isLast = index === TEMPLATE_GROUPS.length - 1;
       return (
         <div key={group.id}>
-          <p className="mb-2 text-[11px] font-medium text-slate-500">{group.label}</p>
+          <p className="mb-2.5 text-[13px] font-medium text-slate-500">{group.label}</p>
           <div className={cn("grid gap-3", columns === 2 ? "grid-cols-2 gap-4" : "grid-cols-3")}>
             {templates.map((template) => (
               <TemplateTile
@@ -252,11 +252,19 @@ const featuredTemplates = (selected: ResumeTemplateId) => {
 };
 
 /**
- * Every template, in a panel that slides in from the right edge. It doesn't
- * block the page, so the resume beside it can be watched changing while you
- * pick; the cross or Escape closes it.
+ * Where the templates panel goes for something at `element`: the page, or the
+ * dialog it sits in, since a modal dialog blocks clicks everywhere outside
+ * itself.
  */
-const TemplateDrawer = ({
+export const templateDrawerHost = (element: Element | null) =>
+  element?.closest<HTMLElement>('[role="dialog"]') ?? document.body;
+
+/**
+ * Every template, in a panel that slides in from the right edge (a sheet up
+ * from the bottom on phones). It doesn't block the page, so the resume can be
+ * watched changing while you pick; the cross or Escape closes it.
+ */
+export const TemplateDrawer = ({
   container,
   selected,
   onSelect,
@@ -286,13 +294,25 @@ const TemplateDrawer = ({
         if (closing && event.target === event.currentTarget) onClose();
       }}
       className={cn(
-        "fixed inset-y-0 right-0 z-[95] flex w-full max-w-[26rem] flex-col border-l border-slate-200 bg-white shadow-[-28px_0_60px_-32px_rgba(15,23,42,0.45)]",
+        "fixed z-[95] flex flex-col bg-white",
+        // Phones: a sheet over the lower part of the screen, leaving the top
+        // of the page in view. Wider: a panel down the right edge.
+        "inset-x-0 bottom-0 max-h-[64dvh] rounded-t-3xl shadow-[0_-24px_60px_-28px_rgba(15,23,42,0.45)] ring-1 ring-slate-200/80",
+        "sm:inset-x-auto sm:inset-y-0 sm:right-0 sm:max-h-none sm:w-full sm:max-w-[26rem] sm:rounded-none sm:border-l sm:border-slate-200 sm:shadow-[-28px_0_60px_-32px_rgba(15,23,42,0.45)] sm:ring-0",
         closing
-          ? "animate-out fill-mode-forwards slide-out-to-right duration-200 ease-in"
-          : "animate-in slide-in-from-right duration-300 ease-out"
+          ? "animate-out fill-mode-forwards duration-200 ease-in max-sm:slide-out-to-bottom sm:slide-out-to-right"
+          : "animate-in duration-300 ease-out max-sm:slide-in-from-bottom sm:slide-in-from-right"
       )}
     >
-      <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-6 pb-4 pt-[calc(1.25rem+env(safe-area-inset-top))]">
+      {/* A sheet's grab handle; tapping it closes the sheet. */}
+      <button
+        type="button"
+        aria-hidden
+        tabIndex={-1}
+        onClick={close}
+        className="mx-auto mt-2.5 h-1.5 w-10 shrink-0 rounded-full bg-slate-300 sm:hidden"
+      />
+      <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 pb-4 pt-3 sm:px-6 sm:pt-[calc(1.25rem+env(safe-area-inset-top))]">
         <div>
           <h2 className="text-base font-semibold text-slate-900">All templates</h2>
           <p className="mt-0.5 text-sm text-slate-500">Your resume updates as you pick.</p>
@@ -306,7 +326,7 @@ const TemplateDrawer = ({
           <X className="h-4 w-4" />
         </button>
       </header>
-      <div className="touch-scroll min-h-0 flex-1 overflow-y-auto px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-5">
+      <div className="touch-scroll min-h-0 flex-1 overflow-y-auto px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-5 sm:px-6">
         <ResumeTemplatePicker selected={selected} onSelect={onSelect} columns={2} />
       </div>
     </aside>,
@@ -332,8 +352,7 @@ export const ResumeTemplateRail = ({
   // Where the side panel goes: the page, or the dialog this strip sits in,
   // since a modal dialog blocks clicks everywhere outside itself.
   const [drawerHost, setDrawerHost] = useState<HTMLElement | null>(null);
-  const openDrawer = () =>
-    setDrawerHost(rootRef.current?.closest<HTMLElement>('[role="dialog"]') ?? document.body);
+  const openDrawer = () => setDrawerHost(templateDrawerHost(rootRef.current));
 
   return (
     <div
@@ -384,7 +403,7 @@ export const ResumeTemplateRail = ({
       <button
         type="button"
         onClick={openDrawer}
-        className="flex w-[84px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-white/70 px-2 py-3 text-center text-[11px] font-medium text-slate-600 transition-colors hover:border-slate-400 hover:bg-white hover:text-slate-900 max-lg:aspect-[3/4] lg:flex-row lg:py-2"
+        className="relative flex w-[84px] shrink-0 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-white/70 px-2 py-3 text-center text-[11px] font-medium text-slate-600 transition-colors hover:border-slate-400 hover:bg-white hover:text-slate-900 max-lg:aspect-[3/4] lg:flex-row lg:py-2"
       >
         <LayoutGrid className="h-4 w-4 shrink-0" />
         <span>

@@ -4,6 +4,7 @@ import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "react-toastify";
 import {
   ArrowLeft,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -11,10 +12,12 @@ import {
   Eye,
   FilePen,
   FileText,
+  LayoutGrid,
   Loader2,
   Minus,
   MoreVertical,
   Palette,
+  PenLine,
   Plus,
   SaveIcon,
   Star,
@@ -36,7 +39,7 @@ import {
   sidePaddingForMm,
   VERTICAL_MARGIN_RANGE_MM,
 } from "@/components/resume-templates/config";
-import { ResumeTemplateRail } from "@/components/dashboard/template-picker";
+import { TemplateDrawer, templateDrawerHost } from "@/components/dashboard/template-picker";
 import type {
   ResumeTemplateId,
   ResumeTemplateThemeOverrides,
@@ -53,6 +56,7 @@ import {
   LanguagesCard,
   PersonalDetailsCard,
   ProjectsCard,
+  SectionCardLayout,
   SkillsCard,
   SummaryCard,
   draftToResumeData,
@@ -64,6 +68,7 @@ import {
   type BaseResumeDraft,
   type ExtractedBaseResume,
 } from "@/components/dashboard/resume-form";
+import { StepTransition, useStepDirection } from "@/components/ui/step-transition";
 import { loadLegacyProfilePhotoPath, resolveResumePhotoUrl } from "@/lib/resume-photo";
 import {
   createBaseResume,
@@ -257,7 +262,7 @@ const SectionTabs = ({
               aria-selected={selected}
               onClick={() => onChange(tab.key)}
               className={cn(
-                "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 py-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-900/20",
+                "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3.5 py-3 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand/20",
                 selected ? "font-semibold text-slate-900" : "font-medium text-slate-500 hover:text-slate-800"
               )}
             >
@@ -272,8 +277,8 @@ const SectionTabs = ({
               <span
                 aria-hidden
                 className={cn(
-                  "absolute inset-x-2 -bottom-px h-0.5 transition-colors",
-                  selected ? "bg-slate-900" : "bg-transparent"
+                  "absolute inset-x-2 -bottom-px h-0.5 rounded-full transition-colors duration-200",
+                  selected ? "bg-brand" : "bg-transparent"
                 )}
               />
             </button>
@@ -317,8 +322,17 @@ const BaseResumeEditor = ({
     Record<string, ResumeTemplateThemeOverrides>
   >(initial.overrides ? { [initial.template]: initial.overrides } : {});
   const [editorTab, setEditorTab] = useState<EditorTab>("personal");
+  // Tabs slide the way the steps do: from the right moving along the tabs.
+  const tabDirection = useStepDirection(EDITOR_TABS.findIndex((tab) => tab.key === editorTab));
   const [previewZoom, setPreviewZoom] = useState(1);
   const [previewOpen, setPreviewOpen] = useState(false);
+  // Below lg there's no room for the form and the page side by side, so a
+  // switch shows one or the other, as a phone app would.
+  const [phoneView, setPhoneView] = useState<"edit" | "preview">("edit");
+  // Where the templates panel is open (the page, or a dialog), or null.
+  const [templatesHost, setTemplatesHost] = useState<HTMLElement | null>(null);
+  const openTemplates = (event: { currentTarget: Element }) =>
+    setTemplatesHost(templateDrawerHost(event.currentTarget));
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [parsingResume, setParsingResume] = useState(false);
@@ -394,6 +408,7 @@ const BaseResumeEditor = ({
       !Number.isFinite(Number(draft.experienceYears))
     ) {
       setEditorTab("personal");
+      setPhoneView("edit");
       toast.error("Please enter your total years of experience (a number).");
       return;
     }
@@ -438,8 +453,70 @@ const BaseResumeEditor = ({
   };
 
   return (
-    <section className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="space-y-5 max-lg:space-y-4">
+      {/* Phones and tablets: an app-style top row and an Edit / Preview
+          switch; Download and Save are pinned to the bottom. */}
+      <div className="space-y-3 lg:hidden">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Back to Resumes"
+            className="-ml-2 shrink-0 rounded-full"
+            onClick={onBack}
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+          <input
+            aria-label="Resume name"
+            className="h-11 min-w-0 flex-1 rounded-md border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 focus:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Name this resume"
+          />
+          <label
+            title="Upload file"
+            className={cn(
+              "relative inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-slate-200 bg-white text-slate-700 shadow-sm",
+              parsingResume && "pointer-events-none opacity-60"
+            )}
+          >
+            {parsingResume ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <UploadCloud className="h-4 w-4" />
+            )}
+            <span className="sr-only">Upload file</span>
+            <input
+              type="file"
+              className="hidden"
+              accept=".pdf,.doc,.docx"
+              onChange={handleResumeUpload}
+              disabled={parsingResume}
+            />
+          </label>
+        </div>
+        <div role="tablist" aria-label="Show" className="grid grid-cols-2 rounded-full bg-slate-200/70 p-1">
+          {(["edit", "preview"] as const).map((view) => (
+            <button
+              key={view}
+              type="button"
+              role="tab"
+              aria-selected={phoneView === view}
+              onClick={() => setPhoneView(view)}
+              className={cn(
+                "flex h-9 items-center justify-center gap-1.5 rounded-full text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/30",
+                phoneView === view ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"
+              )}
+            >
+              {view === "edit" ? <PenLine className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {view === "edit" ? "Edit" : "Preview"}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="hidden flex-wrap items-center justify-between gap-3 lg:flex">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
@@ -468,7 +545,7 @@ const BaseResumeEditor = ({
             ) : (
               <UploadCloud className="h-4 w-4" />
             )}
-            {parsingResume ? "Reading…" : "Replace from file"}
+            {parsingResume ? "Reading…" : "Upload file"}
             <input
               type="file"
               className="hidden"
@@ -498,12 +575,24 @@ const BaseResumeEditor = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* The form a little narrower than the page beside it (46 / 54). */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,23fr)_minmax(0,27fr)]">
         {/* Left: editor */}
-        <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+        <div
+          className={cn(
+            "flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_18px_40px_-28px_rgba(15,23,42,0.25)]",
+            phoneView === "preview" && "max-lg:hidden"
+          )}
+        >
           <SectionTabs active={editorTab} onChange={setEditorTab} draft={draft} />
 
-          <div className="max-h-[72vh] flex-1 space-y-4 overflow-auto p-4">
+          {/* Its own scroll area only beside the preview; on phones the page
+              scrolls, as one, rather than a box inside it. */}
+          <div className="flex-1 overflow-x-hidden p-4 sm:p-6 lg:max-h-[72vh] lg:overflow-y-auto">
+            {/* The tab says which section this is, so the fields sit straight
+                on the panel rather than in a card of their own. */}
+            <SectionCardLayout.Provider value="bare">
+            <StepTransition key={editorTab} direction={tabDirection} className="space-y-4">
             {editorTab === "personal" ? (
               <PersonalDetailsCard draft={draft} update={update} photo={photo} />
             ) : null}
@@ -555,59 +644,58 @@ const BaseResumeEditor = ({
               />
             ) : null}
             {editorTab === "style" ? (
-              <div className="space-y-3">
-                <p className="text-xs text-slate-500">
-                  Templates are beside the preview. These settings tune the one you&apos;ve picked.
+              <div className="space-y-5">
+                <p className="text-sm leading-relaxed text-slate-500">
+                  Pick a template with the Template button by the preview. These settings tune the
+                  one you&apos;ve picked.
                 </p>
-                <div className="rounded-lg border border-slate-200 bg-white p-3">
+                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 sm:p-5">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                      Customize
-                    </p>
+                    <p className="text-sm font-semibold text-slate-900">Customize</p>
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="h-7 rounded-md px-3 text-xs"
+                      className="h-8 rounded-full px-3.5 text-xs"
                       onClick={resetOverrides}
                     >
                       Reset
                     </Button>
                   </div>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs text-slate-600">
+                  <div className="mt-4 grid gap-x-4 gap-y-5 sm:grid-cols-2">
+                    <label className="block text-[13px] font-medium text-slate-700">
                       Accent
                       <input
                         type="color"
-                        className="mt-1 h-9 w-full cursor-pointer rounded-md border border-slate-300 bg-white p-1"
+                        className="mt-1.5 h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 md:h-10"
                         value={theme.accent}
                         onChange={(event) => updateOverrides({ accent: event.target.value })}
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
+                    <label className="block text-[13px] font-medium text-slate-700">
                       Heading color
                       <input
                         type="color"
-                        className="mt-1 h-9 w-full cursor-pointer rounded-md border border-slate-300 bg-white p-1"
+                        className="mt-1.5 h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 md:h-10"
                         value={theme.headingColor}
                         onChange={(event) =>
                           updateOverrides({ headingColor: event.target.value })
                         }
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
+                    <label className="block text-[13px] font-medium text-slate-700">
                       Body color
                       <input
                         type="color"
-                        className="mt-1 h-9 w-full cursor-pointer rounded-md border border-slate-300 bg-white p-1"
+                        className="mt-1.5 h-11 w-full cursor-pointer rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-slate-300 md:h-10"
                         value={theme.bodyColor}
                         onChange={(event) => updateOverrides({ bodyColor: event.target.value })}
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
+                    <label className="block text-[13px] font-medium text-slate-700">
                       Font
                       <select
-                        className="mt-1 h-9 w-full rounded-md border border-slate-300 bg-white px-2 text-xs"
+                        className="mt-1.5 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[border-color,box-shadow] hover:border-slate-300 focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/10 md:h-10"
                         value={theme.fontFamily}
                         onChange={(event) => updateOverrides({ fontFamily: event.target.value })}
                       >
@@ -618,70 +706,95 @@ const BaseResumeEditor = ({
                         ))}
                       </select>
                     </label>
-                    <label className="text-xs text-slate-600">
-                      Base font size ({theme.baseFontSize}px)
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      <span className="flex items-center justify-between gap-3">
+                        Base font size
+                        <span className="rounded-md bg-white px-1.5 py-0.5 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-200">
+                          {theme.baseFontSize}px
+                        </span>
+                      </span>
                       <input
                         type="range"
                         min={11}
                         max={15}
                         step={1}
-                        className="mt-2 w-full"
+                        className="mt-3 w-full cursor-pointer accent-brand"
                         value={theme.baseFontSize}
                         onChange={(event) =>
                           updateOverrides({ baseFontSize: Number(event.target.value) })
                         }
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
-                      Line height ({theme.lineHeight.toFixed(2)})
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      <span className="flex items-center justify-between gap-3">
+                        Line height
+                        <span className="rounded-md bg-white px-1.5 py-0.5 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-200">
+                          {theme.lineHeight.toFixed(2)}
+                        </span>
+                      </span>
                       <input
                         type="range"
                         min={1.35}
                         max={1.95}
                         step={0.05}
-                        className="mt-2 w-full"
+                        className="mt-3 w-full cursor-pointer accent-brand"
                         value={theme.lineHeight}
                         onChange={(event) =>
                           updateOverrides({ lineHeight: Number(event.target.value) })
                         }
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
-                      Side margins ({sideMarginMm(theme)} mm)
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      <span className="flex items-center justify-between gap-3">
+                        Side margins
+                        <span className="rounded-md bg-white px-1.5 py-0.5 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-200">
+                          {sideMarginMm(theme)} mm
+                        </span>
+                      </span>
                       <input
                         type="range"
                         min={SIDE_MARGIN_RANGE_MM.min}
                         max={SIDE_MARGIN_RANGE_MM.max}
                         step={1}
-                        className="mt-2 w-full"
+                        className="mt-3 w-full cursor-pointer accent-brand"
                         value={sideMarginMm(theme)}
                         onChange={(event) =>
                           updateOverrides({ sideMargin: sidePaddingForMm(Number(event.target.value)) })
                         }
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
-                      Top &amp; bottom margins ({theme.verticalMargin} mm)
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      <span className="flex items-center justify-between gap-3">
+                        Top &amp; bottom margins
+                        <span className="rounded-md bg-white px-1.5 py-0.5 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-200">
+                          {theme.verticalMargin} mm
+                        </span>
+                      </span>
                       <input
                         type="range"
                         min={VERTICAL_MARGIN_RANGE_MM.min}
                         max={VERTICAL_MARGIN_RANGE_MM.max}
                         step={1}
-                        className="mt-2 w-full"
+                        className="mt-3 w-full cursor-pointer accent-brand"
                         value={theme.verticalMargin}
                         onChange={(event) =>
                           updateOverrides({ verticalMargin: Number(event.target.value) })
                         }
                       />
                     </label>
-                    <label className="text-xs text-slate-600">
-                      Section spacing ({theme.sectionSpacing}px)
+                    <label className="block text-[13px] font-medium text-slate-700">
+                      <span className="flex items-center justify-between gap-3">
+                        Section spacing
+                        <span className="rounded-md bg-white px-1.5 py-0.5 text-xs font-medium tabular-nums text-slate-600 ring-1 ring-slate-200">
+                          {theme.sectionSpacing}px
+                        </span>
+                      </span>
                       <input
                         type="range"
                         min={10}
                         max={24}
                         step={1}
-                        className="mt-2 w-full"
+                        className="mt-3 w-full cursor-pointer accent-brand"
                         value={theme.sectionSpacing}
                         onChange={(event) =>
                           updateOverrides({ sectionSpacing: Number(event.target.value) })
@@ -689,53 +802,65 @@ const BaseResumeEditor = ({
                       />
                     </label>
                     {templateHasDividers(selectedTemplate) ? (
-                    <label className="flex items-start gap-2 text-xs text-slate-600 sm:col-span-2">
+                    <label className="relative flex cursor-pointer items-center gap-4 rounded-xl border border-slate-200/80 bg-white px-4 py-3 transition-colors hover:border-slate-300 sm:col-span-2">
                       <input
                         type="checkbox"
-                        className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                        className="peer sr-only"
                         checked={theme.showDividers !== false}
                         onChange={(event) =>
                           updateOverrides({ showDividers: event.target.checked })
                         }
                       />
-                      <span>
+                      <span
+                        aria-hidden
+                        className="relative order-last h-6 w-10 shrink-0 rounded-full bg-slate-200 transition-colors duration-200 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform after:duration-200 peer-checked:bg-brand peer-checked:after:translate-x-4 peer-focus-visible:ring-4 peer-focus-visible:ring-brand/15"
+                      />
+                      <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">
                         Show dividers
-                        <span className="block text-[11px] text-slate-400">
+                        <span className="mt-0.5 block text-xs font-normal text-slate-500">
                           The lines under your name and section headings.
                         </span>
                       </span>
                     </label>
                   ) : null}
                   {templateHasIcons(selectedTemplate) ? (
-                    <label className="flex items-start gap-2 text-xs text-slate-600 sm:col-span-2">
+                    <label className="relative flex cursor-pointer items-center gap-4 rounded-xl border border-slate-200/80 bg-white px-4 py-3 transition-colors hover:border-slate-300 sm:col-span-2">
                       <input
                         type="checkbox"
-                        className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                        className="peer sr-only"
                         checked={theme.showIcons !== false}
                         onChange={(event) => updateOverrides({ showIcons: event.target.checked })}
                       />
-                      <span>
+                      <span
+                        aria-hidden
+                        className="relative order-last h-6 w-10 shrink-0 rounded-full bg-slate-200 transition-colors duration-200 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform after:duration-200 peer-checked:bg-brand peer-checked:after:translate-x-4 peer-focus-visible:ring-4 peer-focus-visible:ring-brand/15"
+                      />
+                      <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">
                         Show icons
-                        <span className="block text-[11px] text-slate-400">
+                        <span className="mt-0.5 block text-xs font-normal text-slate-500">
                           The small icons beside your email, phone, location and links.
                         </span>
                       </span>
                     </label>
                   ) : null}
                   {getResumeTemplateConfig(selectedTemplate).layout.photo !== "none" ? (
-                      <label className="flex items-start gap-2 text-xs text-slate-600 sm:col-span-2">
+                      <label className="relative flex cursor-pointer items-center gap-4 rounded-xl border border-slate-200/80 bg-white px-4 py-3 transition-colors hover:border-slate-300 sm:col-span-2">
                         <input
                           type="checkbox"
-                          className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                          className="peer sr-only"
                           checked={theme.showPhoto}
                           onChange={(event) =>
                             updateOverrides({ showPhoto: event.target.checked })
                           }
                         />
-                        <span>
+                      <span
+                        aria-hidden
+                        className="relative order-last h-6 w-10 shrink-0 rounded-full bg-slate-200 transition-colors duration-200 after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform after:duration-200 peer-checked:bg-brand peer-checked:after:translate-x-4 peer-focus-visible:ring-4 peer-focus-visible:ring-brand/15"
+                      />
+                        <span className="min-w-0 flex-1 text-sm font-medium text-slate-800">
                           Show photo
                           {!photo.hasPhoto ? (
-                            <span className="block text-[11px] text-slate-400">
+                            <span className="mt-0.5 block text-xs font-normal text-slate-500">
                               Add one on the Personal details tab.
                             </span>
                           ) : null}
@@ -746,45 +871,64 @@ const BaseResumeEditor = ({
                 </div>
               </div>
             ) : null}
+            </StepTransition>
+            </SectionCardLayout.Provider>
           </div>
         </div>
 
-        {/* Right: live preview */}
-        <div className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-100 lg:sticky lg:top-4 lg:self-start">
-          <div className="flex shrink-0 items-center justify-between px-4 py-2.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Preview
-            </span>
-            <div className="flex items-center gap-1.5 text-slate-500">
-              <button
-                type="button"
-                aria-label="Zoom out"
-                className="rounded-md border border-slate-300 bg-white p-1 hover:bg-slate-50"
-                onClick={() =>
-                  setPreviewZoom((z) => Math.max(0.6, Math.round((z - 0.1) * 10) / 10))
-                }
-              >
-                <Minus className="h-3.5 w-3.5" />
-              </button>
-              <span className="w-9 text-center text-xs tabular-nums">
-                {Math.round(previewZoom * 100)}%
+        {/* Right: the page alone. The templates open from a tab on its right
+            edge (a button above it on phones) in a panel of their own. */}
+        <div
+          className={cn(
+            "relative lg:sticky lg:top-4 lg:self-start",
+            phoneView === "edit" && "max-lg:hidden"
+          )}
+        >
+          <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-100/80">
+            <div className="flex shrink-0 items-center justify-between gap-3 px-3 py-2.5 sm:px-4">
+              <span className="hidden text-[11px] font-semibold uppercase tracking-wide text-slate-500 lg:inline">
+                Preview
               </span>
               <button
                 type="button"
-                aria-label="Zoom in"
-                className="rounded-md border border-slate-300 bg-white p-1 hover:bg-slate-50"
-                onClick={() =>
-                  setPreviewZoom((z) => Math.min(1.5, Math.round((z + 0.1) * 10) / 10))
-                }
+                onClick={openTemplates}
+                aria-expanded={Boolean(templatesHost)}
+                className="inline-flex h-10 min-w-0 items-center gap-2 rounded-full border border-slate-200 bg-white pl-3.5 pr-3 text-sm font-medium text-slate-800 shadow-sm transition-colors hover:border-slate-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/15 lg:hidden"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <LayoutGrid className="h-4 w-4 shrink-0 text-brand" />
+                <span className="truncate">
+                  <span className="sr-only">Template: </span>
+                  {getResumeTemplateConfig(selectedTemplate).label}
+                </span>
+                <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
               </button>
+              <div className="flex shrink-0 items-center gap-1.5 text-slate-500">
+                <button
+                  type="button"
+                  aria-label="Zoom out"
+                  className="rounded-md border border-slate-300 bg-white p-2.5 hover:bg-slate-50 lg:p-1"
+                  onClick={() =>
+                    setPreviewZoom((z) => Math.max(0.6, Math.round((z - 0.1) * 10) / 10))
+                  }
+                >
+                  <Minus className="h-3.5 w-3.5" />
+                </button>
+                <span className="w-9 text-center text-xs tabular-nums">
+                  {Math.round(previewZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  aria-label="Zoom in"
+                  className="rounded-md border border-slate-300 bg-white p-2.5 hover:bg-slate-50 lg:p-1"
+                  onClick={() =>
+                    setPreviewZoom((z) => Math.min(1.5, Math.round((z + 0.1) * 10) / 10))
+                  }
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
-          {/* The templates run down the right edge of the page on wide screens
-              and across the top of it on narrow ones. */}
-          <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:gap-0">
-            <div className="max-h-[78vh] min-w-0 flex-1 overflow-auto px-5 pb-6 max-lg:order-2">
+            <div className="min-w-0 overflow-x-auto px-3 pb-6 sm:px-6 lg:max-h-[78vh] lg:overflow-auto">
               <PagedResumePreview
                 html={previewHtml}
                 page={getResumeTemplateConfig(selectedTemplate).layout.page}
@@ -792,18 +936,47 @@ const BaseResumeEditor = ({
                 zoom={previewZoom}
               />
             </div>
-            <div className="px-4 lg:w-[116px] lg:shrink-0 lg:pl-1 lg:pr-5">
-              <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Template
-              </p>
-              <ResumeTemplateRail
-                selected={selectedTemplate}
-                onSelect={setSelectedTemplate}
-                className="max-lg:-mx-4 max-lg:px-4 lg:max-h-[calc(78vh-2rem)] lg:px-1 lg:pb-6 lg:pt-0.5"
-              />
-            </div>
           </div>
+
+          {/* Wide screens: a tab sticking out of the preview's right edge,
+              towards where the panel slides in from. */}
+          <button
+            type="button"
+            onClick={openTemplates}
+            aria-expanded={Boolean(templatesHost)}
+            className="group absolute left-full top-16 z-10 hidden -translate-x-px flex-col items-center gap-2 rounded-r-xl bg-slate-900 py-3.5 pl-2 pr-2.5 text-xs font-semibold text-white shadow-[6px_10px_24px_-12px_rgba(15,23,42,0.55)] transition-[padding,background-color] duration-200 hover:bg-brand hover:pr-3.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/25 lg:flex"
+          >
+            <LayoutGrid className="h-4 w-4" />
+            <span className="rotate-180 [writing-mode:vertical-rl]">Template</span>
+          </button>
         </div>
+      </div>
+
+      {templatesHost ? (
+        <TemplateDrawer
+          container={templatesHost}
+          selected={selectedTemplate}
+          onSelect={setSelectedTemplate}
+          onClose={() => setTemplatesHost(null)}
+        />
+      ) : null}
+
+      <div className="flex items-center gap-2 max-lg:app-action-bar lg:hidden">
+        <SplitDownloadButton
+          label="Download"
+          variant="outline"
+          busy={downloading}
+          onDownload={download}
+          className="shrink-0"
+        />
+        <Button className="min-w-0 flex-1 rounded-md" onClick={persist} disabled={saving}>
+          {saving ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <SaveIcon className="mr-2 h-4 w-4" />
+          )}
+          Save
+        </Button>
       </div>
 
       {previewOpen ? (
@@ -1230,7 +1403,7 @@ export const BaseResumeSection = ({
                           <button
                             type="button"
                             aria-label="More actions"
-                            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100"
+                            className="rounded-md p-2.5 text-slate-500 hover:bg-slate-100 md:p-1.5"
                             onClick={(event) => openRowMenu(rec.id, event)}
                             disabled={busyId === rec.id}
                           >

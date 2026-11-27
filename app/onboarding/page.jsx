@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ArrowLeft, FileUp, Loader2, PenLine, UploadCloud } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileUp, Loader2, PenLine, UploadCloud } from "lucide-react";
 import { toast } from "react-toastify";
 import { track } from "@vercel/analytics";
 import { Logo } from "@/components/navbar/logo";
@@ -27,45 +27,75 @@ import {
 import { authedFetch } from "@/lib/authed-fetch";
 import { countBaseResumes, createBaseResume } from "@/lib/base-resume";
 import { cn } from "@/lib/utils";
+import { StepTransition, useStepDirection } from "@/components/ui/step-transition";
+import { choiceCardClass, choiceIconClass } from "@/components/onboarding/choice-styles";
 
 // Three questions: what they need help with, their field, and whether they
 // already have a resume. Uploading one is the last screen of the third.
-const STEP_COUNT = 3;
+const STEP_LABELS = ["Your goals", "Your field", "Your resume"];
 
-const StepShell = ({ step, title, subtitle, wide = false, children }) => (
-  <main className="min-h-screen bg-slate-50 px-4 pb-[max(3rem,env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))] sm:pt-12">
-    <div className={cn("mx-auto", wide ? "max-w-4xl" : "max-w-3xl")}>
+// Screens in order, so a move between them slides the right way.
+const STAGE_ORDER = { goals: 0, fields: 1, resume: 2, upload: 3, wizard: 3 };
+
+// A soft wash of the brand colour behind the top of every screen.
+const Backdrop = () => (
+  <div
+    aria-hidden
+    className="pointer-events-none absolute inset-x-0 top-0 h-[30rem] bg-[radial-gradient(55%_65%_at_50%_0%,rgba(109,40,217,0.11),transparent_72%)]"
+  />
+);
+
+const StepShell = ({ step, stage, direction, title, subtitle, wide = false, children }) => (
+  // overflow-x-clip: a screen sliding in from the side mustn't widen the page.
+  <main className="relative min-h-screen overflow-x-clip bg-slate-50 px-4 pb-[max(3rem,env(safe-area-inset-bottom))] pt-[calc(2rem+env(safe-area-inset-top))] sm:pt-12">
+    <Backdrop />
+    <div className={cn("relative mx-auto", wide ? "max-w-4xl" : "max-w-3xl")}>
       <div className="flex justify-center">
         <Logo />
       </div>
-      <div
-        role="progressbar"
-        aria-label="Setup progress"
-        aria-valuemin={1}
-        aria-valuemax={STEP_COUNT}
-        aria-valuenow={step}
-        className="mx-auto mt-7 flex max-w-[10rem] gap-1.5"
-      >
-        {Array.from({ length: STEP_COUNT }, (_, index) => (
-          <span
-            key={index}
-            className={cn(
-              "h-1.5 flex-1 rounded-full transition-colors",
-              index < step ? "bg-slate-900" : "bg-slate-200"
-            )}
-          />
-        ))}
-      </div>
-      <p className="mt-2.5 text-center text-xs font-medium text-slate-500">
-        Step {step} of {STEP_COUNT}
-      </p>
-      <div className="mb-8 mt-3 text-center sm:mb-10">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{title}</h1>
-        {subtitle ? (
-          <p className="mx-auto mt-2 max-w-lg text-sm text-slate-600 sm:text-base">{subtitle}</p>
-        ) : null}
-      </div>
-      {children}
+      <ol aria-label={`Setup, step ${step} of ${STEP_LABELS.length}`} className="mx-auto mt-8 flex max-w-sm gap-2">
+        {STEP_LABELS.map((label, index) => {
+          const reached = index < step;
+          return (
+            <li
+              key={label}
+              aria-current={index + 1 === step ? "step" : undefined}
+              className="flex flex-1 flex-col items-center gap-2"
+            >
+              <span className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                <span
+                  className={cn(
+                    "block h-full rounded-full bg-brand transition-[width] duration-700 ease-out",
+                    reached ? "w-full" : "w-0"
+                  )}
+                />
+              </span>
+              <span
+                className={cn(
+                  "text-[11px] font-medium transition-colors duration-300 sm:text-xs",
+                  reached ? "text-slate-800" : "text-slate-400"
+                )}
+              >
+                {label}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {/* Each screen slides in from the side it's coming from. */}
+      <StepTransition key={stage} direction={direction}>
+        <div className="mb-8 mt-9 text-center sm:mb-10 sm:mt-10">
+          <h1 className="text-[1.7rem] font-semibold leading-tight tracking-tight text-slate-900 sm:text-4xl">
+            {title}
+          </h1>
+          {subtitle ? (
+            <p className="mx-auto mt-3 max-w-lg text-[15px] leading-relaxed text-slate-600 sm:text-base">
+              {subtitle}
+            </p>
+          ) : null}
+        </div>
+        {children}
+      </StepTransition>
     </div>
   </main>
 );
@@ -87,6 +117,7 @@ export default function OnboardingPage() {
   const [user, setUser] = useState(null);
   // "goals" | "fields" | "resume" | "upload" | "wizard"
   const [stage, setStage] = useState("goals");
+  const direction = useStepDirection(STAGE_ORDER[stage] ?? 0);
   const [goals, setGoals] = useState([]);
   const [fields, setFields] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -262,6 +293,8 @@ export default function OnboardingPage() {
   if (stage === "goals") {
     return (
       <StepShell
+        stage={stage}
+        direction={direction}
         step={1}
         title="What do you need help with?"
         subtitle="Choose all that apply, and we'll set things up around them."
@@ -274,6 +307,8 @@ export default function OnboardingPage() {
   if (stage === "fields") {
     return (
       <StepShell
+        stage={stage}
+        direction={direction}
         step={2}
         wide
         title="What field do you work in?"
@@ -291,14 +326,20 @@ export default function OnboardingPage() {
 
   if (stage === "wizard" && draft) {
     return (
-      <main className="min-h-screen bg-slate-50 px-4 py-10">
-        <div className="mx-auto max-w-3xl">
-          <div className="mb-8 text-center">
-            <h1 className="text-2xl font-semibold text-slate-900">Build your resume</h1>
-            <p className="mt-2 text-sm text-slate-600">
+      <main className="relative min-h-screen overflow-x-clip bg-slate-50 px-4 pb-10 pt-[calc(2rem+env(safe-area-inset-top))] sm:pt-12">
+        <Backdrop />
+        <div className="relative mx-auto max-w-5xl">
+          <StepTransition direction={direction} className="mb-8 text-center sm:mb-10">
+            <div className="flex justify-center">
+              <Logo />
+            </div>
+            <h1 className="mt-8 text-[1.7rem] font-semibold leading-tight tracking-tight text-slate-900 sm:text-4xl">
+              Build your resume
+            </h1>
+            <p className="mx-auto mt-3 max-w-lg text-[15px] leading-relaxed text-slate-600 sm:text-base">
               Fill in each section. Once it&apos;s saved, you can tailor it to any job.
             </p>
-          </div>
+          </StepTransition>
           <BaseResumeWizard
             user={user}
             initialDraft={draft}
@@ -313,19 +354,21 @@ export default function OnboardingPage() {
   if (stage === "upload") {
     return (
       <StepShell
+        stage={stage}
+        direction={direction}
         step={3}
         title="Upload your resume"
         subtitle="Give it a name, then add the file. We'll show you the result straight away."
       >
         <div className="mx-auto max-w-xl">
           <BackButton onClick={() => goTo("resume")} disabled={busyUploading} />
-          <section className="mt-3 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-            <label htmlFor="resume-name" className="block text-sm font-medium text-slate-800">
+          <section className="mt-3 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_24px_48px_-28px_rgba(15,23,42,0.25)] sm:p-8">
+            <label htmlFor="resume-name" className="block text-[13px] font-medium text-slate-700">
               Resume name
             </label>
             <Input
               id="resume-name"
-              className="mt-1.5"
+              className="mt-2 h-12 rounded-xl border-slate-200 px-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-[border-color,box-shadow] hover:border-slate-300 focus-visible:border-brand focus-visible:ring-4 focus-visible:ring-brand/10 md:h-11"
               value={resumeName}
               onChange={(event) => updateResumeName(event.target.value)}
               placeholder="e.g. Product Designer 2026"
@@ -333,7 +376,7 @@ export default function OnboardingPage() {
               autoComplete="off"
               disabled={uploadPhase === "saving"}
             />
-            <p className="mt-1.5 text-xs text-slate-500">
+            <p className="mt-2 text-xs text-slate-500">
               Only you see this. It helps once you keep a few versions for different roles.
             </p>
 
@@ -348,21 +391,26 @@ export default function OnboardingPage() {
               }}
               onDrop={handleDrop}
               className={cn(
-                "mt-6 flex min-h-[11rem] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-6 py-7 text-center transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-slate-900/30",
+                "group mt-6 flex min-h-[12.5rem] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-colors duration-200 has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-brand/15",
                 dragging
-                  ? "border-slate-900 bg-slate-100"
-                  : "border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-slate-50",
+                  ? "border-brand bg-brand/[0.06]"
+                  : "border-slate-200 bg-slate-50/60 hover:border-brand/40 hover:bg-brand/[0.03]",
                 busyUploading && "pointer-events-none"
               )}
             >
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-600 shadow-sm">
+              <span
+                className={cn(
+                  "mb-1 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand to-violet-500 text-white shadow-[0_12px_24px_-10px_rgba(109,40,217,0.7)] transition-transform duration-300 group-hover:-translate-y-0.5 motion-reduce:transition-none",
+                  dragging && "-translate-y-1 scale-105"
+                )}
+              >
                 {busyUploading ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <Loader2 className="h-6 w-6 animate-spin" />
                 ) : (
-                  <UploadCloud className="h-5 w-5" />
+                  <UploadCloud className="h-6 w-6" />
                 )}
               </span>
-              <span className="text-sm font-medium text-slate-800" aria-live="polite">
+              <span className="text-[15px] font-semibold text-slate-900" aria-live="polite">
                 {uploadPhase === "reading" ? (
                   "Reading your resume…"
                 ) : uploadPhase === "saving" ? (
@@ -375,7 +423,7 @@ export default function OnboardingPage() {
                     <span className="sm:hidden">Choose your resume file</span>
                     <span className="hidden sm:inline">
                       Drop your resume here or{" "}
-                      <span className="underline underline-offset-2">browse</span>
+                      <span className="text-brand underline decoration-brand/30 underline-offset-4">browse</span>
                     </span>
                   </>
                 )}
@@ -400,11 +448,13 @@ export default function OnboardingPage() {
   // "resume": have one, or build one.
   return (
     <StepShell
+      stage={stage}
+      direction={direction}
       step={3}
       title="Do you already have a resume?"
       subtitle="Upload it and we'll lay it out for you, or build one with us section by section."
     >
-      <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+      <div className="grid gap-3 sm:grid-cols-2 sm:gap-5">
         {[
           {
             key: "upload",
@@ -425,12 +475,15 @@ export default function OnboardingPage() {
             key={key}
             type="button"
             onClick={onClick}
-            className="group flex flex-col items-start rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-sm transition-[border-color,box-shadow] hover:border-slate-900 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/30 focus-visible:ring-offset-2 sm:p-7"
+            className={cn(choiceCardClass(false), "flex-col items-start rounded-3xl p-6 hover:border-brand/50 sm:p-7")}
           >
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 transition-colors group-hover:bg-slate-900 group-hover:text-white">
+            <span className={cn(choiceIconClass(false), "h-12 w-12 rounded-2xl group-hover:bg-brand group-hover:text-white")}>
               <Icon className="h-5 w-5" />
             </span>
-            <span className="mt-5 text-lg font-semibold text-slate-900">{title}</span>
+            <span className="mt-5 flex w-full items-center justify-between gap-3 text-lg font-semibold text-slate-900">
+              {title}
+              <ArrowRight className="h-5 w-5 shrink-0 -translate-x-1 text-brand opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-x-0 group-hover:opacity-100" />
+            </span>
             <span className="mt-1.5 text-sm leading-relaxed text-slate-600">{body}</span>
           </button>
         ))}
@@ -440,7 +493,7 @@ export default function OnboardingPage() {
         <button
           type="button"
           onClick={skipResume}
-          className="rounded-md text-sm text-slate-500 underline-offset-4 hover:text-slate-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/30"
+          className="-mr-2 rounded-md px-2 py-2.5 text-sm text-slate-500 underline-offset-4 hover:text-slate-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/30"
         >
           Skip for now
         </button>

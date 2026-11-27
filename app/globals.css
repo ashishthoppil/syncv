@@ -142,6 +142,30 @@
   }
 }
 
+@layer components {
+  /* A row of actions pinned to the bottom of the screen, as an app's action
+     bar is — applied below a breakpoint (`max-sm:app-action-bar`), so the
+     main button stays in reach while a long form scrolls. It sits above the
+     dashboard's tab bar where there is one: the dashboard sets
+     --app-bottom-inset to the bar's height and --app-bottom-safe to 0, since
+     the tab bar already covers the home indicator. Elsewhere it sits at the
+     bottom edge and pads itself clear of the home indicator. The negative
+     margin runs it edge to edge out of the pages' 1rem gutter. */
+  .app-action-bar {
+    position: sticky;
+    bottom: var(--app-bottom-inset, 0px);
+    z-index: 20;
+    margin-left: -1rem;
+    margin-right: -1rem;
+    padding: 0.75rem 1rem calc(0.75rem + var(--app-bottom-safe, env(safe-area-inset-bottom)));
+    border-top: 1px solid rgb(226 232 240);
+    background: rgb(255 255 255 / 0.95);
+    box-shadow: 0 -8px 24px -18px rgb(15 23 42 / 0.35);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+}
+
 @layer utilities {
   /* Safe-area helpers for the fixed app bar / bottom tab bar. The `max()` keeps
      a sane minimum on devices that report a 0px inset. */

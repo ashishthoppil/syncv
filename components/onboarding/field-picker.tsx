@@ -25,6 +25,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  choiceCardClass,
+  choiceCheckClass,
+  choiceIconClass,
+  choiceTickClass,
+} from "@/components/onboarding/choice-styles";
 
 /**
  * The second onboarding question: the field the user works in, or wants to.
@@ -113,33 +119,18 @@ export const FieldPicker = ({
     <form onSubmit={handleSubmit}>
       <fieldset disabled={busy}>
         <legend className="sr-only">Choose your fields</legend>
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {ONBOARDING_FIELDS.map(({ id, title, description, icon: Icon }) => {
             const checked = selected.includes(id);
             return (
-              <label
-                key={id}
-                className={cn(
-                  "relative flex cursor-pointer items-center gap-3 rounded-2xl border bg-white px-3.5 py-3 text-left shadow-sm transition-[border-color,box-shadow,background-color]",
-                  "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-slate-900/30 has-[:focus-visible]:ring-offset-2",
-                  checked
-                    ? "border-slate-900 bg-slate-50 ring-1 ring-slate-900"
-                    : "border-slate-200 hover:border-slate-300 hover:shadow"
-                )}
-              >
+              <label key={id} className={cn(choiceCardClass(checked), "items-center gap-3 px-3.5 py-3")}>
                 <input
                   type="checkbox"
                   className="sr-only"
                   checked={checked}
                   onChange={() => toggle(id)}
                 />
-                <span
-                  aria-hidden
-                  className={cn(
-                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors",
-                    checked ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600"
-                  )}
-                >
+                <span aria-hidden className={cn(choiceIconClass(checked), "h-10 w-10")}>
                   <Icon className="h-[18px] w-[18px]" />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -150,16 +141,8 @@ export const FieldPicker = ({
                     {description}
                   </span>
                 </span>
-                <span
-                  aria-hidden
-                  className={cn(
-                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors",
-                    checked
-                      ? "border-slate-900 bg-slate-900 text-white"
-                      : "border-slate-300 bg-white"
-                  )}
-                >
-                  {checked ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
+                <span aria-hidden className={choiceTickClass(checked, "circle")}>
+                  {checked ? <Check className={cn("h-3 w-3", choiceCheckClass)} strokeWidth={3} /> : null}
                 </span>
               </label>
             );
@@ -167,19 +150,20 @@ export const FieldPicker = ({
         </div>
       </fieldset>
 
-      <div className="mt-8 flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {/* Pinned to the bottom on phones, Back and Continue side by side. */}
+      <div className="mt-8 flex flex-col-reverse items-stretch gap-3 max-sm:app-action-bar max-sm:flex-row max-sm:items-center sm:flex-row sm:items-center sm:justify-between">
         <Button
           type="button"
           variant="ghost"
-          className="h-11 rounded-full px-4 text-slate-600"
+          className="h-11 shrink-0 rounded-full px-4 text-slate-600"
           onClick={onBack}
           disabled={busy}
         >
           <ArrowLeft />
           Back
         </Button>
-        <div className="flex flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center">
-          <p aria-live="polite" className="text-center text-sm text-slate-500">
+        <div className="flex flex-col-reverse items-stretch gap-3 max-sm:flex-1 sm:flex-row sm:items-center">
+          <p aria-live="polite" className="text-center text-sm text-slate-500 max-sm:sr-only">
             {selected.length ? null : "Pick at least one to continue."}
           </p>
           <Button

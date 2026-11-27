@@ -132,7 +132,7 @@ export function BillingPeriodTabs({ value, onChange, className }: BillingPeriodT
     >
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-1 left-1 rounded-full bg-slate-900 shadow-md shadow-slate-900/20 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+        className="pointer-events-none absolute inset-y-1 left-1 rounded-full bg-slate-900 shadow-md shadow-slate-900/20 transition-transform duration-300 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
         style={{
           width: `calc((100% - 0.5rem) / ${count})`,
           transform: `translateX(${selectedIndex * 100}%)`,

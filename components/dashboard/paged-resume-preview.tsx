@@ -144,7 +144,12 @@ export const PagedResumePreview = ({
                   transform: `scale(${scale})`,
                 }}
               >
-                <div className="overflow-hidden" style={{ width: contentWidth, height: contentHeight }}>
+                {/* Its email and profile links are part of the picture: a tap
+                    while scrolling shouldn't open a mail app. */}
+                <div
+                  className="overflow-hidden [&_a]:pointer-events-none"
+                  style={{ width: contentWidth, height: contentHeight }}
+                >
                   <div
                     style={{
                       ...columns,

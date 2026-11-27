@@ -146,9 +146,9 @@ const MonthYearField = ({
             type="button"
             onClick={() => pick("present")}
             className={cn(
-              "mb-3 w-full rounded-md border px-3 py-1.5 text-sm font-medium transition-colors",
+              "mb-3 w-full rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors",
               value === "present"
-                ? "border-slate-900 bg-slate-900 text-white"
+                ? "border-brand bg-brand text-white"
                 : "border-slate-200 text-slate-700 hover:bg-slate-50"
             )}
           >
@@ -186,8 +186,8 @@ const MonthYearField = ({
                 aria-pressed={active}
                 onClick={() => pick({ year, month })}
                 className={cn(
-                  "rounded-md px-2 py-1.5 text-sm transition-colors",
-                  active ? "bg-slate-900 font-medium text-white" : "text-slate-700 hover:bg-slate-100"
+                  "rounded-lg px-2 py-1.5 text-sm transition-colors",
+                  active ? "bg-brand font-medium text-white" : "text-slate-700 hover:bg-brand/5 hover:text-brand"
                 )}
               >
                 {name}
@@ -246,8 +246,8 @@ export const DurationPicker = ({
     from && to && to !== "present" && monthValue(to, true) < monthValue(from, false);
 
   return (
-    <div className={cn("grid grid-cols-2 gap-2", className)}>
-      <div className="space-y-1">
+    <div className={cn("grid grid-cols-2 gap-x-3 gap-y-1.5 sm:gap-x-4", className)}>
+      <div className="space-y-1.5">
         <span className={labelClass}>From</span>
         <MonthYearField
           label="From"
@@ -256,7 +256,7 @@ export const DurationPicker = ({
           triggerClass={triggerClass}
         />
       </div>
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         <span className={labelClass}>To</span>
         <MonthYearField
           label="To"
